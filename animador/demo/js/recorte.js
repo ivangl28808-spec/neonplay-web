@@ -1,0 +1,16 @@
+const b=d=>`${Math.floor(d/60)}:${(d%60).toFixed(1).padStart(4,"0")}`;export function elegirTramo(d,i){return new Promise(p=>{const v=URL.createObjectURL(d),e=document.createElement("div");e.className="recorte-capa",e.innerHTML=`
+      <div class="recorte-caja" role="dialog" aria-label="Elegir el tramo del vídeo">
+        <h2>¿Qué parte del vídeo?</h2>
+        <video playsinline muted preload="auto"></video>
+        <label>Inicio <b class="ri"></b><input type="range" class="r-ini" min="0" step="0.05" value="0"></label>
+        <label>Fin <b class="rf"></b><input type="range" class="r-fin" min="0" step="0.05"></label>
+        <p class="ayuda r-dur"></p>
+        <div class="fila-botones"><button class="boton r-no">Cancelar</button><button class="boton principal r-si">Analizar este tramo</button></div>
+      </div>`,document.body.appendChild(e);const l=e.querySelector("video"),s=e.querySelector(".r-ini"),r=e.querySelector(".r-fin"),o=n=>{URL.revokeObjectURL(v),e.remove(),p(n)},c=n=>{let t=+s.value,a=+r.value;n==="ini"&&a-t>i&&(a=t+i,r.value=a),n==="fin"&&a-t>i&&(t=a-i,s.value=t),a-t<.3&&(n==="ini"?(t=Math.max(0,a-.3),s.value=t):(a=Math.min(l.duration,t+.3),r.value=a)),e.querySelector(".ri").textContent=b(t),e.querySelector(".rf").textContent=b(a),e.querySelector(".r-dur").textContent=`Tramo de ${(a-t).toFixed(1)} s (máximo ${i.toFixed(0)} s).`,l.currentTime=n==="fin"?a:t};l.addEventListener("loadedmetadata",async()=>{const n=await(await import("./captura.js")).duracionReal(l);s.max=r.max=n,r.value=Math.min(n,i),c("fin"),l.currentTime=0}),l.addEventListener("error",()=>o({inicio:0,fin:i})),s.addEventListener("input",()=>c("ini")),r.addEventListener("input",()=>c("fin")),e.querySelector(".r-no").addEventListener("click",()=>o(null)),e.querySelector(".r-si").addEventListener("click",()=>o({inicio:+s.value,fin:+r.value})),l.src=v})}export function elegirPersona({imagen:d,aspecto:i,personas:p}){return new Promise(v=>{const e=document.createElement("div");e.className="recorte-capa",e.innerHTML=`
+      <div class="recorte-caja" role="dialog" aria-label="Elegir a quién copiar">
+        <h2>Hay ${p.length} personas: ¿a quién copio?</h2>
+        <div class="personas" style="aspect-ratio:${i}"><img alt="Fotograma del vídeo" src="${d}"></div>
+        <p class="ayuda">Toca a la persona (o su número). La app la seguirá durante todo el vídeo.</p>
+        <div class="fila-botones p-numeros"></div>
+        <div class="fila-botones"><button class="boton r-no">Cancelar</button></div>
+      </div>`,document.body.appendChild(e);const l=e.querySelector(".personas"),s=e.querySelector(".p-numeros"),r=o=>{e.remove(),v(o)};[...p].sort((o,c)=>o.centro.x-c.centro.x).forEach((o,c)=>{const{x0:n,y0:t,x1:a,y1:f}=o.caja,u=document.createElement("button");u.className="persona-caja",u.textContent=c+1,u.setAttribute("aria-label","Persona "+(c+1)),Object.assign(u.style,{left:`${Math.max(0,n)*100}%`,top:`${Math.max(0,t)*100}%`,width:`${(Math.min(1,a)-Math.max(0,n))*100}%`,height:`${(Math.min(1,f)-Math.max(0,t))*100}%`}),u.addEventListener("click",()=>r(o.centro)),l.appendChild(u);const m=document.createElement("button");m.className="boton principal",m.textContent="Persona "+(c+1),m.addEventListener("click",()=>r(o.centro)),s.appendChild(m)}),e.querySelector(".r-no").addEventListener("click",()=>r(null))})}
