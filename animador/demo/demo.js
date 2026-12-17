@@ -15,24 +15,38 @@
 
   var css = document.createElement("style");
   css.textContent =
-    "#demo-barra{position:fixed;left:0;right:0;bottom:0;z-index:9999;display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap;padding:8px 12px;background:rgba(10,16,28,.92);color:#e8f2ff;font:14px/1.35 system-ui,sans-serif;border-top:1px solid #2b4a73}" +
+    "#demo-barra{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--demo-nav,0px) + 8px);z-index:9;display:flex;gap:6px;align-items:center;max-width:calc(100% - 16px);padding:4px 4px 4px 12px;background:rgba(10,16,28,.94);color:#e8f2ff;font:600 13px/1.2 system-ui,sans-serif;border:1px solid #2b4a73;border-radius:999px;box-shadow:0 4px 14px rgba(0,0,0,.4);white-space:nowrap}" +
+    "body.ui-en-editor #demo-barra,body.ui-limpia #demo-barra,#demo-barra[hidden]{display:none}" +
     "#demo-barra b{color:#7dd3fc}" +
-    "#demo-barra a{background:#0ea5e9;color:#fff;text-decoration:none;font-weight:700;padding:7px 14px;border-radius:999px}" +
-    "#demo-barra button{background:none;border:0;color:#9db8d6;font-size:18px;cursor:pointer;padding:2px 6px}" +
+    "#demo-barra a{background:#0ea5e9;color:#fff;text-decoration:none;font-weight:700;padding:7px 12px;border-radius:999px;min-height:18px}" +
+    "#demo-barra button{background:none;border:0;color:#9db8d6;font-size:20px;line-height:1;cursor:pointer;width:32px;height:32px;border-radius:50%}" +
     "#demo-aviso{position:fixed;inset:0;z-index:10000;display:none;align-items:center;justify-content:center;background:rgba(4,8,16,.72);padding:20px}" +
     "#demo-aviso .caja{max-width:420px;background:#101b2e;color:#e8f2ff;border:1px solid #2b4a73;border-radius:16px;padding:22px;font:15px/1.5 system-ui,sans-serif;text-align:center}" +
     "#demo-aviso h2{margin:0 0 8px;font-size:19px}" +
     "#demo-aviso a{display:inline-block;margin-top:14px;background:#0ea5e9;color:#fff;text-decoration:none;font-weight:700;padding:10px 18px;border-radius:999px}" +
     "#demo-aviso .seguir{display:block;margin:12px auto 0;background:none;border:0;color:#9db8d6;cursor:pointer;font-size:14px;text-decoration:underline}";
   document.head.appendChild(css);
+  css.textContent += "@media (max-width:420px){#demo-barra .demo-largo{display:none}}";
 
   var barra = document.createElement("div");
   barra.id = "demo-barra";
   barra.innerHTML =
-    "<span><b>Demo de Animador</b> · Dibuja, moldea y anima en tu navegador. La captura con cámara va en la app completa.</span>" +
-    '<a href="' + FORM_TESTERS + '" target="_blank" rel="noopener">Quiero probarla completa</a>' +
+    "<span><b>Demo</b><span class=\"demo-largo\"> · sin cámara</span></span>" +
+    '<a href="' + FORM_TESTERS + '" target="_blank" rel="noopener">Probarla completa</a>' +
     '<button aria-label="Cerrar aviso">×</button>';
-  barra.querySelector("button").addEventListener("click", function () { barra.remove(); });
+  barra.querySelector("button").addEventListener("click", function () {
+    barra.remove();
+    try { sessionStorage.setItem("animadorDemoBarra", "1"); } catch (e) {}
+  });
+
+  // La barra se apoya justo encima de la navegación inferior (nunca la tapa)
+  // y se oculta dentro de los editores y con la interfaz limpia.
+  function colocar() {
+    var nav = document.getElementById("navInferior");
+    var h = 0;
+    if (nav && nav.getClientRects().length) h = nav.getBoundingClientRect().height;
+    document.documentElement.style.setProperty("--demo-nav", h + "px");
+  }
 
   var aviso = document.createElement("div");
   aviso.id = "demo-aviso";
@@ -53,7 +67,14 @@
   }
 
   function montar() {
-    document.body.appendChild(barra);
+    var cerrada = false;
+    try { cerrada = sessionStorage.getItem("animadorDemoBarra") === "1"; } catch (e) {}
+    if (!cerrada) document.body.appendChild(barra);
+    colocar();
+    window.addEventListener("resize", colocar);
+    if (typeof MutationObserver !== "undefined") {
+      new MutationObserver(colocar).observe(document.body, { attributes: true, subtree: true, attributeFilter: ["hidden", "class"] });
+    }
     document.body.appendChild(aviso);
     // Tras 3 minutos de uso, invitación una sola vez (sin bloquear el trabajo).
     setTimeout(function () {
