@@ -1,1 +1,204 @@
-import{GIFEncoder as P,quantize as b,applyPalette as S}from"./vendor/gifenc.esm.js";function w(o,e){const t=document.createElement("canvas");return t.width=o,t.height=e,t}function v(o,e,t,p,c=!1){const f=w(e,t),s=f.getContext("2d",{willReadFrequently:!0});return p&&(s.fillStyle=p,s.fillRect(0,0,e,t)),s.imageSmoothingEnabled=!c,s.imageSmoothingQuality="high",s.drawImage(o,0,0,e,t),f}const R=()=>new Promise(o=>setTimeout(o,0)),M=(o,e="image/png")=>new Promise(t=>o.toBlob(t,e));export async function exportarGif(o,{w:e,h:t,fps:p,fondo:c,nitido:f,retrasos:s},d){const n=P();for(let i=0;i<o.length;i++){const u=Math.round(s?.[i]??1e3/p),l=v(o[i],e,t,c,f),{data:m}=l.getContext("2d").getImageData(0,0,e,t);if(c){const a=b(m,256);n.writeFrame(S(m,a),e,t,{palette:a,delay:u,repeat:0})}else{const a=b(m,256,{format:"rgba4444",oneBitAlpha:!0}),g=S(m,a,"rgba4444");let x=a.findIndex(h=>h[3]===0);n.writeFrame(g,e,t,{palette:a,delay:u,repeat:0,transparent:x>=0,transparentIndex:Math.max(0,x),dispose:2})}d?.((i+1)/o.length),await R()}return n.finish(),new Blob([n.bytes()],{type:"image/gif"})}export function formatoVideo(){const o=[["video/mp4;codecs=avc1","mp4"],["video/mp4","mp4"],["video/webm;codecs=vp9","webm"],["video/webm","webm"]];for(const[e,t]of o)if(window.MediaRecorder?.isTypeSupported?.(e))return{tipo:e,ext:t};return null}export async function exportarVideo(o,{w:e,h:t,fps:p,fondo:c,repeticiones:f},s){const d=formatoVideo();if(!d)throw new Error("Este teléfono no puede grabar vídeo desde la app. Usa GIF.");const n=e-e%2,i=t-t%2,u=w(n,i),l=u.getContext("2d"),m=u.captureStream(0).getVideoTracks()[0],a=new MediaRecorder(new MediaStream([m]),{mimeType:d.tipo,videoBitsPerSecond:8e6}),g=[];a.ondataavailable=r=>r.data.size&&g.push(r.data);const x=new Promise(r=>{a.onstop=r}),h=r=>{l.fillStyle=c||"#ffffff",l.fillRect(0,0,n,i),l.drawImage(r,0,0,n,i),m.requestFrame?.()};h(o[0]),a.start();const y=o.length*f,F=1e3/p,I=performance.now();for(let r=0;r<y;r++){h(o[r%o.length]),s?.((r+1)/y);const B=I+(r+1)*F-performance.now();await new Promise(E=>setTimeout(E,Math.max(0,B)))}return a.stop(),await x,{blob:new Blob(g,{type:d.tipo.split(";")[0]}),ext:d.ext}}export async function exportarSprites(o,{w:e,h:t,fps:p,fondo:c,columnas:f,nitido:s}){const d=o.length,n=f||Math.ceil(Math.sqrt(d)),i=Math.ceil(d/n),u=w(n*e,i*t),l=u.getContext("2d");l.imageSmoothingEnabled=!s,l.imageSmoothingQuality="high",o.forEach((a,g)=>{const x=g%n*e,h=Math.floor(g/n)*t;c&&(l.fillStyle=c,l.fillRect(x,h,e,t)),l.drawImage(a,x,h,e,t)});const m={anchoFotograma:e,altoFotograma:t,fotogramas:d,columnas:n,filas:i,fps:p};return{png:await M(u),json:new Blob([JSON.stringify(m,null,2)],{type:"application/json"})}}export async function exportarPng(o,{w:e,h:t,fondo:p,nitido:c}){return M(v(o,e,t,p,c))}
+import { GIFEncoder, quantize, applyPalette } from "./vendor/gifenc.esm.js";
+
+// Copia para la demo web: las exportaciones visuales llevan marca de agua.
+// La app completa exporta sin esta marca.
+const MARCA_DEMO = "Hecho con Animador";
+
+function crearCanvas(ancho, alto) {
+  const canvas = document.createElement("canvas");
+  canvas.width = ancho;
+  canvas.height = alto;
+  return canvas;
+}
+
+function rectRedondeado(ctx, x, y, ancho, alto, radio) {
+  const r = Math.min(radio, ancho / 2, alto / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + ancho - r, y);
+  ctx.quadraticCurveTo(x + ancho, y, x + ancho, y + r);
+  ctx.lineTo(x + ancho, y + alto - r);
+  ctx.quadraticCurveTo(x + ancho, y + alto, x + ancho - r, y + alto);
+  ctx.lineTo(x + r, y + alto);
+  ctx.quadraticCurveTo(x, y + alto, x, y + alto - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+function ponerMarca(ctx, x, y, ancho, alto) {
+  if (!ancho || !alto) return;
+  const margen = Math.max(4, Math.min(18, Math.min(ancho, alto) * 0.025));
+  let fuente = Math.max(10, Math.min(30, Math.min(ancho, alto) * 0.05));
+  const fijarFuente = () => {
+    ctx.font = `700 ${fuente}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+  };
+  fijarFuente();
+  let textoAncho = ctx.measureText(MARCA_DEMO).width;
+  const maxAncho = Math.max(24, ancho - margen * 2);
+  const maxAlto = Math.max(16, alto - margen * 2);
+  // En sprites muy pequeños se reduce la letra para que la marca siga
+  // completa y visible sin tapar todo el fotograma.
+  while ((textoAncho + fuente * 1.5 > maxAncho || fuente * 1.7 > maxAlto) && fuente > 6) {
+    fuente -= 0.5;
+    fijarFuente();
+    textoAncho = ctx.measureText(MARCA_DEMO).width;
+  }
+  const padX = Math.max(5, fuente * 0.55);
+  const cajaAncho = Math.min(maxAncho, textoAncho + padX * 2);
+  const cajaAlto = Math.min(maxAlto, Math.max(15, fuente * 1.65));
+  const cajaX = x + ancho - margen - cajaAncho;
+  const cajaY = y + alto - margen - cajaAlto;
+
+  ctx.save();
+  ctx.shadowColor = "rgba(0,0,0,.28)";
+  ctx.shadowBlur = Math.max(2, fuente * 0.22);
+  ctx.shadowOffsetY = 1;
+  rectRedondeado(ctx, cajaX, cajaY, cajaAncho, cajaAlto, cajaAlto / 2);
+  ctx.fillStyle = "rgba(10,16,28,.62)";
+  ctx.fill();
+  ctx.shadowColor = "transparent";
+  ctx.strokeStyle = "rgba(255,255,255,.38)";
+  ctx.lineWidth = Math.max(1, fuente * 0.055);
+  ctx.stroke();
+  ctx.fillStyle = "rgba(255,255,255,.94)";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(MARCA_DEMO, cajaX + cajaAncho / 2, cajaY + cajaAlto / 2 + fuente * 0.03, cajaAncho - padX);
+  ctx.restore();
+}
+
+function prepararFotograma(origen, ancho, alto, fondo, nitido = false) {
+  const canvas = crearCanvas(ancho, alto);
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (fondo) {
+    ctx.fillStyle = fondo;
+    ctx.fillRect(0, 0, ancho, alto);
+  }
+  ctx.imageSmoothingEnabled = !nitido;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(origen, 0, 0, ancho, alto);
+  ponerMarca(ctx, 0, 0, ancho, alto);
+  return canvas;
+}
+
+const esperarTurno = () => new Promise((resolve) => setTimeout(resolve, 0));
+const canvasABlob = (canvas, tipo = "image/png") =>
+  new Promise((resolve) => canvas.toBlob(resolve, tipo));
+
+export async function exportarGif(fotogramas, { w, h, fps, fondo, nitido, retrasos }, progreso) {
+  const gif = GIFEncoder();
+  for (let i = 0; i < fotogramas.length; i++) {
+    const delay = Math.round(retrasos?.[i] ?? 1000 / fps);
+    const canvas = prepararFotograma(fotogramas[i], w, h, fondo, nitido);
+    const { data } = canvas.getContext("2d").getImageData(0, 0, w, h);
+    if (fondo) {
+      const palette = quantize(data, 256);
+      gif.writeFrame(applyPalette(data, palette), w, h, { palette, delay, repeat: 0 });
+    } else {
+      const palette = quantize(data, 256, { format: "rgba4444", oneBitAlpha: true });
+      const index = applyPalette(data, palette, "rgba4444");
+      const transparentIndex = palette.findIndex((color) => color[3] === 0);
+      gif.writeFrame(index, w, h, {
+        palette,
+        delay,
+        repeat: 0,
+        transparent: transparentIndex >= 0,
+        transparentIndex: Math.max(0, transparentIndex),
+        dispose: 2,
+      });
+    }
+    progreso?.((i + 1) / fotogramas.length);
+    await esperarTurno();
+  }
+  gif.finish();
+  return new Blob([gif.bytes()], { type: "image/gif" });
+}
+
+export function formatoVideo() {
+  const formatos = [
+    ["video/mp4;codecs=avc1", "mp4"],
+    ["video/mp4", "mp4"],
+    ["video/webm;codecs=vp9", "webm"],
+    ["video/webm", "webm"],
+  ];
+  for (const [tipo, ext] of formatos) {
+    if (window.MediaRecorder?.isTypeSupported?.(tipo)) return { tipo, ext };
+  }
+  return null;
+}
+
+export async function exportarVideo(fotogramas, { w, h, fps, fondo, repeticiones }, progreso) {
+  const formato = formatoVideo();
+  if (!formato) throw new Error("Este teléfono no puede grabar vídeo desde la app. Usa GIF.");
+  const ancho = w - (w % 2);
+  const alto = h - (h % 2);
+  const canvas = crearCanvas(ancho, alto);
+  const ctx = canvas.getContext("2d");
+  const pista = canvas.captureStream(0).getVideoTracks()[0];
+  const grabadora = new MediaRecorder(new MediaStream([pista]), {
+    mimeType: formato.tipo,
+    videoBitsPerSecond: 8e6,
+  });
+  const partes = [];
+  grabadora.ondataavailable = (evento) => evento.data.size && partes.push(evento.data);
+  const terminada = new Promise((resolve) => { grabadora.onstop = resolve; });
+  const dibujar = (fotograma) => {
+    ctx.fillStyle = fondo || "#ffffff";
+    ctx.fillRect(0, 0, ancho, alto);
+    ctx.drawImage(fotograma, 0, 0, ancho, alto);
+    ponerMarca(ctx, 0, 0, ancho, alto);
+    pista.requestFrame?.();
+  };
+
+  dibujar(fotogramas[0]);
+  grabadora.start();
+  const total = fotogramas.length * repeticiones;
+  const duracionFotograma = 1000 / fps;
+  const inicio = performance.now();
+  for (let i = 0; i < total; i++) {
+    dibujar(fotogramas[i % fotogramas.length]);
+    progreso?.((i + 1) / total);
+    const espera = inicio + (i + 1) * duracionFotograma - performance.now();
+    await new Promise((resolve) => setTimeout(resolve, Math.max(0, espera)));
+  }
+  grabadora.stop();
+  await terminada;
+  return { blob: new Blob(partes, { type: formato.tipo.split(";")[0] }), ext: formato.ext };
+}
+
+export async function exportarSprites(fotogramas, { w, h, fps, fondo, columnas, nitido }) {
+  const total = fotogramas.length;
+  const cols = columnas || Math.ceil(Math.sqrt(total));
+  const filas = Math.ceil(total / cols);
+  const canvas = crearCanvas(cols * w, filas * h);
+  const ctx = canvas.getContext("2d");
+  ctx.imageSmoothingEnabled = !nitido;
+  ctx.imageSmoothingQuality = "high";
+  fotogramas.forEach((fotograma, i) => {
+    const x = (i % cols) * w;
+    const y = Math.floor(i / cols) * h;
+    if (fondo) {
+      ctx.fillStyle = fondo;
+      ctx.fillRect(x, y, w, h);
+    }
+    ctx.drawImage(fotograma, x, y, w, h);
+    ponerMarca(ctx, x, y, w, h);
+  });
+  const datos = {
+    anchoFotograma: w,
+    altoFotograma: h,
+    fotogramas: total,
+    columnas: cols,
+    filas,
+    fps,
+  };
+  return {
+    png: await canvasABlob(canvas),
+    json: new Blob([JSON.stringify(datos, null, 2)], { type: "application/json" }),
+  };
+}
+
+export async function exportarPng(fotograma, { w, h, fondo, nitido }) {
+  return canvasABlob(prepararFotograma(fotograma, w, h, fondo, nitido));
+}
