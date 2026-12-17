@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="fondo" cx="50%" cy="25%" r="85%">
+      <stop offset="0" stop-color="#3b2a52"/>
+      <stop offset="1" stop-color="#121019"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#fondo)"/>
+  <!-- hojas apiladas (papel cebolla) -->
+  <rect x="150" y="96" width="240" height="300" rx="26" fill="#ffffff" opacity=".18" transform="rotate(8 270 246)"/>
+  <rect x="136" y="106" width="240" height="300" rx="26" fill="#ffffff" opacity=".35" transform="rotate(3 256 256)"/>
+  <rect x="122" y="116" width="240" height="300" rx="26" fill="#fbf7ef"/>
+  <!-- pelota que rebota -->
+  <path d="M168 196 Q 212 196 232 364 Q 262 208 318 208" fill="none" stroke="#4fc3f7" stroke-width="7" stroke-dasharray="4 14" stroke-linecap="round"/>
+  <circle cx="168" cy="196" r="20" fill="#ff7a45" opacity=".35"/>
+  <circle cx="200" cy="232" r="21" fill="#ff7a45" opacity=".55"/>
+  <ellipse cx="232" cy="370" rx="34" ry="20" fill="#ff7a45"/>
+  <line x1="150" y1="392" x2="330" y2="392" stroke="#2b2438" stroke-width="7" stroke-linecap="round"/>
+  <!-- lápiz -->
+  <g transform="rotate(38 360 300)">
+    <rect x="338" y="150" width="44" height="190" rx="8" fill="#ffc83d"/>
+    <rect x="338" y="150" width="44" height="30" rx="8" fill="#ff5370"/>
+    <path d="M338 340 L360 392 L382 340 Z" fill="#f4d9b0"/>
+    <path d="M352 372 L360 392 L368 372 Z" fill="#2b2438"/>
+  </g>
+</svg>

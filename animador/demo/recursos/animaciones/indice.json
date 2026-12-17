@@ -1,0 +1,506 @@
+[
+{
+"id": "caminar",
+"cat": "Caminar y correr",
+"nombre": "Caminar",
+"seg": 2.9
+},
+{
+"id": "caminar-rapido",
+"cat": "Caminar y correr",
+"nombre": "Caminar rápido",
+"seg": 2.2
+},
+{
+"id": "caminar-lento",
+"cat": "Caminar y correr",
+"nombre": "Caminar lento",
+"seg": 3.7
+},
+{
+"id": "terreno",
+"cat": "Caminar y correr",
+"nombre": "Caminar por terreno irregular",
+"seg": 3.6
+},
+{
+"id": "correr",
+"cat": "Caminar y correr",
+"nombre": "Correr",
+"seg": 1.2
+},
+{
+"id": "trotar",
+"cat": "Caminar y correr",
+"nombre": "Trotar",
+"seg": 1.1
+},
+{
+"id": "salto-equilibrio",
+"cat": "Saltos",
+"nombre": "Salto y equilibrio",
+"seg": 4.0
+},
+{
+"id": "salto-adelante",
+"cat": "Saltos",
+"nombre": "Salto hacia delante",
+"seg": 3.5
+},
+{
+"id": "salto-alto",
+"cat": "Saltos",
+"nombre": "Salto alto",
+"seg": 3.5
+},
+{
+"id": "golpes",
+"cat": "Combate",
+"nombre": "Golpes y puñetazos",
+"seg": 10.0
+},
+{
+"id": "espada",
+"cat": "Combate",
+"nombre": "Esgrima con espada",
+"seg": 10.0
+},
+{
+"id": "boxeo",
+"cat": "Combate",
+"nombre": "Boxeo",
+"seg": 10.0
+},
+{
+"id": "boxeo2",
+"cat": "Combate",
+"nombre": "Boxeo (otro)",
+"seg": 10.0
+},
+{
+"id": "agacharse",
+"cat": "Acciones",
+"nombre": "Agacharse y recoger algo",
+"seg": 10.0
+},
+{
+"id": "sentarse",
+"cat": "Acciones",
+"nombre": "Sentarse en un taburete y levantarse",
+"seg": 10.0
+},
+{
+"id": "escalera",
+"cat": "Acciones",
+"nombre": "Subir una escalera",
+"seg": 10.0
+},
+{
+"id": "barrer",
+"cat": "Acciones",
+"nombre": "Barrer el suelo",
+"seg": 10.0
+},
+{
+"id": "ventana",
+"cat": "Acciones",
+"nombre": "Limpiar ventanas",
+"seg": 10.0
+},
+{
+"id": "beber",
+"cat": "Acciones",
+"nombre": "Beber un refresco",
+"seg": 9.2
+},
+{
+"id": "trafico",
+"cat": "Acciones",
+"nombre": "Dirigir el tráfico y saludar",
+"seg": 10.0
+},
+{
+"id": "tijeras",
+"cat": "Acciones",
+"nombre": "Saltos de tijera y sentadillas",
+"seg": 10.0
+},
+{
+"id": "bota",
+"cat": "Acciones",
+"nombre": "Botar un balón",
+"seg": 6.0
+},
+{
+"id": "tiro",
+"cat": "Acciones",
+"nombre": "Botar y tirar a canasta",
+"seg": 4.6
+},
+{
+"id": "reir",
+"cat": "Gestos",
+"nombre": "Reírse",
+"seg": 10.0
+},
+{
+"id": "gestos",
+"cat": "Gestos",
+"nombre": "Gestos: puños, bostezar, estirarse",
+"seg": 10.0
+},
+{
+"id": "baile-pirueta",
+"cat": "Baile",
+"nombre": "Baile con pirueta",
+"seg": 9.4
+},
+{
+"id": "baile-arabesco",
+"cat": "Baile",
+"nombre": "Baile: arabesco lateral",
+"seg": 3.6
+},
+{
+"id": "baile-pasos",
+"cat": "Baile",
+"nombre": "Baile: pasos laterales y pirueta",
+"seg": 5.0
+},
+{
+"id": "lambada",
+"cat": "Baile",
+"nombre": "Lambada",
+"seg": 10.0
+},
+{
+"id": "pollito",
+"cat": "Baile",
+"nombre": "Baile del pollito",
+"seg": 10.0
+},
+{
+"id": "rueda",
+"cat": "Acrobacia",
+"nombre": "Rueda lateral",
+"seg": 4.0
+},
+{
+"id": "correr-frenar",
+"cat": "Caminar y correr",
+"nombre": "Correr y frenar de golpe",
+"seg": 2.0
+},
+{
+"id": "trotar-izq",
+"cat": "Caminar y correr",
+"nombre": "Trotar girando a la izquierda",
+"seg": 1.5
+},
+{
+"id": "trotar-der",
+"cat": "Caminar y correr",
+"nombre": "Trotar girando a la derecha",
+"seg": 1.2
+},
+{
+"id": "trotar-giro-izq",
+"cat": "Caminar y correr",
+"nombre": "Trotar con giro de 90° a la izquierda",
+"seg": 1.3
+},
+{
+"id": "correr-giro-der",
+"cat": "Caminar y correr",
+"nombre": "Correr con giro de 90° a la derecha",
+"seg": 1.2
+},
+{
+"id": "zancada",
+"cat": "Caminar y correr",
+"nombre": "Caminar a zancadas",
+"seg": 2.5
+},
+{
+"id": "zancada-grande",
+"cat": "Caminar y correr",
+"nombre": "Caminar con zancadas exageradas",
+"seg": 2.5
+},
+{
+"id": "caminar-direcciones",
+"cat": "Caminar y correr",
+"nombre": "Caminar adelante, atrás y de lado",
+"seg": 10.0
+},
+{
+"id": "correr-saltar",
+"cat": "Caminar y correr",
+"nombre": "Correr y dar un salto",
+"seg": 2.1
+},
+{
+"id": "saltitos",
+"cat": "Saltos",
+"nombre": "Saltar arriba y abajo y a la pata coja",
+"seg": 10.0
+},
+{
+"id": "salto-sitio",
+"cat": "Saltos",
+"nombre": "Salto en el sitio",
+"seg": 2.7
+},
+{
+"id": "alcanzar-salto",
+"cat": "Saltos",
+"nombre": "Saltar para alcanzar algo alto",
+"seg": 10.0
+},
+{
+"id": "saltos-giro",
+"cat": "Saltos",
+"nombre": "Saltos hacia delante y giro",
+"seg": 10.0
+},
+{
+"id": "patear",
+"cat": "Deportes",
+"nombre": "Patear un balón",
+"seg": 6.7
+},
+{
+"id": "patear2",
+"cat": "Deportes",
+"nombre": "Patear un balón (otro estilo)",
+"seg": 3.6
+},
+{
+"id": "taichi",
+"cat": "Deportes",
+"nombre": "Tai chi",
+"seg": 10.0
+},
+{
+"id": "golpes-saltos",
+"cat": "Combate",
+"nombre": "Puñetazos, saltos y zancadas",
+"seg": 10.0
+},
+{
+"id": "trepar",
+"cat": "Acciones",
+"nombre": "Trepar y colgarse",
+"seg": 10.0
+},
+{
+"id": "banquito",
+"cat": "Acciones",
+"nombre": "Sentarse en un banquito y balancear las piernas",
+"seg": 10.0
+},
+{
+"id": "pensar-sentado",
+"cat": "Acciones",
+"nombre": "Sentado con la mano en la barbilla",
+"seg": 10.0
+},
+{
+"id": "inclinarse",
+"cat": "Acciones",
+"nombre": "Inclinarse hacia delante para alcanzar algo",
+"seg": 10.0
+},
+{
+"id": "senales",
+"cat": "Acciones",
+"nombre": "Señales con las manos",
+"seg": 10.0
+},
+{
+"id": "fregar",
+"cat": "Acciones",
+"nombre": "Fregar el suelo",
+"seg": 10.0
+},
+{
+"id": "estiramientos",
+"cat": "Acciones",
+"nombre": "Tijeras, giros, estirarse y agacharse",
+"seg": 10.0
+},
+{
+"id": "escalones",
+"cat": "Acciones",
+"nombre": "Subir tres escalones",
+"seg": 10.0
+},
+{
+"id": "ejercicio",
+"cat": "Acciones",
+"nombre": "Rutina de ejercicio: trote, sentadillas y estiramientos",
+"seg": 10.0
+},
+{
+"id": "sentarse-banco",
+"cat": "Acciones",
+"nombre": "Trepar, pasar por encima y sentarse",
+"seg": 10.0
+},
+{
+"id": "destapar",
+"cat": "Acciones",
+"nombre": "Destapar una botella y beber",
+"seg": 10.0
+},
+{
+"id": "mono",
+"cat": "Personajes y animales",
+"nombre": "Mono",
+"seg": 10.0
+},
+{
+"id": "oso",
+"cat": "Personajes y animales",
+"nombre": "Oso",
+"seg": 10.0
+},
+{
+"id": "pinguino",
+"cat": "Personajes y animales",
+"nombre": "Pingüino",
+"seg": 10.0
+},
+{
+"id": "pterosaurio",
+"cat": "Personajes y animales",
+"nombre": "Pterosaurio",
+"seg": 10.0
+},
+{
+"id": "perrito",
+"cat": "Personajes y animales",
+"nombre": "Perrito de la pradera",
+"seg": 10.0
+},
+{
+"id": "correcaminos",
+"cat": "Personajes y animales",
+"nombre": "Correcaminos",
+"seg": 10.0
+},
+{
+"id": "mantis",
+"cat": "Personajes y animales",
+"nombre": "Mantis religiosa",
+"seg": 10.0
+},
+{
+"id": "fantasma",
+"cat": "Personajes y animales",
+"nombre": "Fantasma",
+"seg": 10.0
+},
+{
+"id": "dragon",
+"cat": "Personajes y animales",
+"nombre": "Dragón",
+"seg": 10.0
+},
+{
+"id": "superheroe",
+"cat": "Personajes y animales",
+"nombre": "Superhéroe",
+"seg": 10.0
+},
+{
+"id": "ardilla",
+"cat": "Personajes y animales",
+"nombre": "Ardilla",
+"seg": 10.0
+},
+{
+"id": "robot",
+"cat": "Personajes y animales",
+"nombre": "Ardilla robótica",
+"seg": 10.0
+},
+{
+"id": "colibri",
+"cat": "Personajes y animales",
+"nombre": "Colibrí",
+"seg": 10.0
+},
+{
+"id": "gallina",
+"cat": "Personajes y animales",
+"nombre": "Gallina",
+"seg": 10.0
+},
+{
+"id": "genio",
+"cat": "Personajes y animales",
+"nombre": "Genio",
+"seg": 10.0
+},
+{
+"id": "jete",
+"cat": "Baile",
+"nombre": "Baile: salto en giro",
+"seg": 7.6
+},
+{
+"id": "piruetas",
+"cat": "Baile",
+"nombre": "Baile: piruetas",
+"seg": 7.4
+},
+{
+"id": "glissade",
+"cat": "Baile",
+"nombre": "Baile: pasos deslizados",
+"seg": 9.5
+},
+{
+"id": "brazos-altos",
+"cat": "Baile",
+"nombre": "Baile: brazos en alto y giro del torso",
+"seg": 10.0
+},
+{
+"id": "arabesco-alto",
+"cat": "Baile",
+"nombre": "Baile: arabesco con brazos en alto",
+"seg": 10.0
+},
+{
+"id": "inclinado",
+"cat": "Baile",
+"nombre": "Baile: inclinarse y estirar la pierna",
+"seg": 9.4
+},
+{
+"id": "remolino",
+"cat": "Baile",
+"nombre": "Baile: remolino",
+"seg": 10.0
+},
+{
+"id": "equilibrio",
+"cat": "Acrobacia",
+"nombre": "Equilibrio sobre una pierna",
+"seg": 9.2
+},
+{
+"id": "ruedas",
+"cat": "Acrobacia",
+"nombre": "Varias ruedas laterales seguidas",
+"seg": 4.8
+},
+{
+"id": "cuerdas",
+"cat": "Acrobacia",
+"nombre": "Giro y colgarse de cuerdas",
+"seg": 10.0
+}
+]
