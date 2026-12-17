@@ -26,6 +26,10 @@
     "#demo-aviso a{display:inline-block;margin-top:14px;background:#0ea5e9;color:#fff;text-decoration:none;font-weight:700;padding:10px 18px;border-radius:999px}" +
     "#demo-aviso .seguir{display:block;margin:12px auto 0;background:none;border:0;color:#9db8d6;cursor:pointer;font-size:14px;text-decoration:underline}";
   document.head.appendChild(css);
+  // Sin Ajustes en la demo (no hay nada que configurar en una prueba de navegador).
+  css.textContent += "#abrirAjustes,#vistaAjustes{display:none!important}" +
+    "#demo-apr-nota{margin:18px 0 8px;padding:14px;border:1px solid #2b4a73;border-radius:14px;background:rgba(14,165,233,.08);font:14px/1.45 system-ui,sans-serif;color:#cfe3f7;text-align:center}" +
+    "#demo-apr-nota a{display:inline-block;margin-top:8px;background:#0ea5e9;color:#fff;text-decoration:none;font-weight:700;padding:9px 16px;border-radius:999px}";
   css.textContent += "@media (max-width:420px){#demo-barra .demo-largo{display:none}}";
 
   var barra = document.createElement("div");
@@ -66,11 +70,52 @@
       "En esta demo puedes dibujar cuadro por cuadro, hacer pixel art, moldear y animar personajes 3D. La captura en vivo con tu cámara está en la app completa: únete como tester y pruébala en tu teléfono.");
   }
 
+  // Aprender limitado: un tutorial por modo y sin la guía larga de referencia.
+  // La app completa trae todos los tutoriales, el curso en 5 niveles y la guía.
+  var limitando = false;
+  function limitarAprender() {
+    var cuerpo = document.getElementById("aprCuerpo");
+    if (!cuerpo || limitando) return;
+    // Ya recortado (la nota va al final): evita repetir al reaccionar a nuestros propios cambios.
+    if (document.getElementById("demo-apr-nota")) return;
+    limitando = true;
+    try {
+      var hijos = Array.prototype.slice.call(cuerpo.children);
+      var fin = false, grupo = null, vistos = 0;
+      hijos.forEach(function (el) {
+        if (el.tagName === "H2") {
+          grupo = el; vistos = 0;
+        }
+        // La guía larga de referencia (desplegables) va solo en la app completa.
+        if (el.tagName === "DETAILS") { el.remove(); return; }
+        if (el.classList && el.classList.contains("tuto-carta")) {
+          vistos++;
+          var esIntro = /conoce el estudio/i.test(el.textContent); // habla de Ajustes
+          if (vistos > 1 || esIntro) el.remove();
+        }
+      });
+      // Quita títulos que se quedaron sin tutoriales.
+      Array.prototype.slice.call(cuerpo.querySelectorAll("h2")).forEach(function (h) {
+        var sig = h.nextElementSibling;
+        if (h.textContent.trim() !== "Tutoriales interactivos" && (!sig || sig.tagName === "H2")) h.remove();
+      });
+      var n = document.createElement("div");
+      n.id = "demo-apr-nota";
+      n.innerHTML = "En la demo ves un tutorial de cada modo. La app completa trae todos los tutoriales, el curso de personaje anime en 5 niveles y la guía de consulta.<br>" +
+        '<a href="' + FORM_TESTERS + '" target="_blank" rel="noopener">Unirme como tester</a>';
+      cuerpo.appendChild(n);
+    } finally { limitando = false; }
+  }
+
   function montar() {
     var cerrada = false;
     try { cerrada = sessionStorage.getItem("animadorDemoBarra") === "1"; } catch (e) {}
     if (!cerrada) document.body.appendChild(barra);
     colocar();
+    var cu = document.getElementById("aprCuerpo");
+    if (cu && typeof MutationObserver !== "undefined") {
+      new MutationObserver(function () { limitarAprender(); }).observe(cu, { childList: true });
+    }
     window.addEventListener("resize", colocar);
     if (typeof MutationObserver !== "undefined") {
       new MutationObserver(colocar).observe(document.body, { attributes: true, subtree: true, attributeFilter: ["hidden", "class"] });
