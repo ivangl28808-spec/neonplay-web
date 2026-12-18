@@ -155,12 +155,13 @@ export async function exportarVideo(fotogramas, { w, h, fps, fondo, repeticiones
   grabadora.start();
   const total = fotogramas.length * repeticiones;
   const duracionFotograma = 1000 / fps;
-  const inicio = performance.now();
+  // Cada fotograma se pinta una sola vez y se deja pasar su duración completa:
+  // sin ponerse al día contra el reloj, porque si se pintan varios seguidos
+  // el codificador descarta fotogramas (vídeo colapsado).
   for (let i = 0; i < total; i++) {
-    dibujar(fotogramas[i % fotogramas.length]);
+    if (i > 0) dibujar(fotogramas[i % fotogramas.length]);
     progreso?.((i + 1) / total);
-    const espera = inicio + (i + 1) * duracionFotograma - performance.now();
-    await new Promise((resolve) => setTimeout(resolve, Math.max(0, espera)));
+    await new Promise((resolve) => setTimeout(resolve, duracionFotograma));
   }
   grabadora.stop();
   await terminada;
