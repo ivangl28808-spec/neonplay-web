@@ -5,6 +5,73 @@
   var FORM_TESTERS = "https://forms.gle/9HgQm34yBg6jcNFn9";
   var TIENDA = "https://ivangl28808-spec.github.io/neonplay-web/";
 
+  // ---------- Proyectos efímeros ----------
+  // La app guarda proyectos en IndexedDB ("animador") y datos en claves
+  // localStorage "animador.*". En la demo todo eso vive solo durante esta
+  // visita: al cerrar o recargar se pierde el trabajo.
+  try {
+    Object.keys(localStorage)
+      .filter(function (clave) { return clave.indexOf("animador.") === 0; })
+      .forEach(function (clave) { localStorage.removeItem(clave); });
+  } catch (e) { /* almacenamiento no disponible: la demo sigue en memoria */ }
+
+  try {
+    var memoriaLocal = new Map();
+    var getItemOriginal = Storage.prototype.getItem;
+    var setItemOriginal = Storage.prototype.setItem;
+    var removeItemOriginal = Storage.prototype.removeItem;
+    var esClaveAnimador = function (almacen, clave) {
+      return almacen === window.localStorage && String(clave).indexOf("animador.") === 0;
+    };
+    Storage.prototype.getItem = function (clave) {
+      if (esClaveAnimador(this, clave)) {
+        return memoriaLocal.has(String(clave)) ? memoriaLocal.get(String(clave)) : null;
+      }
+      return getItemOriginal.call(this, clave);
+    };
+    Storage.prototype.setItem = function (clave, valor) {
+      if (esClaveAnimador(this, clave)) {
+        memoriaLocal.set(String(clave), String(valor));
+        return;
+      }
+      return setItemOriginal.call(this, clave, valor);
+    };
+    Storage.prototype.removeItem = function (clave) {
+      if (esClaveAnimador(this, clave)) {
+        memoriaLocal.delete(String(clave));
+        return;
+      }
+      return removeItemOriginal.call(this, clave);
+    };
+  } catch (e) { /* si no se puede interceptar, las claves ya se limpiaron arriba */ }
+
+  try {
+    if (window.indexedDB && IDBFactory.prototype.open) {
+      var abrirOriginal = IDBFactory.prototype.open;
+      var baseDemo = "animador-demo-" + Date.now() + "-" + Math.random().toString(36).slice(2);
+      // Borra proyectos guardados por visitas anteriores de la demo/app web.
+      try { indexedDB.deleteDatabase("animador"); } catch (e) {}
+      if (indexedDB.databases) {
+        indexedDB.databases().then(function (bases) {
+          (bases || []).forEach(function (base) {
+            var coincidencia = /^animador-demo-(\d+)-/.exec(base.name || "");
+            // Solo bases viejas, para no tocar otra pestaña abierta ahora.
+            if (coincidencia && Date.now() - Number(coincidencia[1]) > 24 * 60 * 60 * 1000) {
+              try { indexedDB.deleteDatabase(base.name); } catch (e) {}
+            }
+          });
+        }).catch(function () {});
+      }
+      IDBFactory.prototype.open = function (nombre, version) {
+        return abrirOriginal.call(this, nombre === "animador" ? baseDemo : nombre, version);
+      };
+      window.addEventListener("pagehide", function () {
+        try { indexedDB.deleteDatabase(baseDemo); } catch (e) {}
+      });
+    }
+  } catch (e) { /* IndexedDB no disponible: la app ya maneja ese caso */ }
+
+
   // Sin cámara en la demo: se rechaza antes de pedir permiso y se explica.
   if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
     navigator.mediaDevices.getUserMedia = function () {
@@ -35,7 +102,7 @@
   var barra = document.createElement("div");
   barra.id = "demo-barra";
   barra.innerHTML =
-    "<span><b>Demo</b><span class=\"demo-largo\"> · sin cámara</span></span>" +
+    "<span><b>Demo</b><span class=\"demo-largo\"> · marca de agua · no guarda</span></span>" +
     '<a href="' + FORM_TESTERS + '" target="_blank" rel="noopener">Probarla completa</a>' +
     '<button aria-label="Cerrar aviso">×</button>';
   barra.querySelector("button").addEventListener("click", function () {
@@ -60,7 +127,13 @@
     '<button class="seguir">Seguir en la demo</button></div>';
   aviso.querySelector(".seguir").addEventListener("click", function () { aviso.style.display = "none"; });
 
+  var ultimoAviso = "";
+  var ultimoAvisoEn = 0;
   function mostrar(titulo, texto) {
+    var ahora = Date.now();
+    if (titulo === ultimoAviso && ahora - ultimoAvisoEn < 1200) return;
+    ultimoAviso = titulo;
+    ultimoAvisoEn = ahora;
     aviso.querySelector("#demo-aviso-titulo").textContent = titulo;
     aviso.querySelector("#demo-aviso-texto").textContent = texto;
     aviso.style.display = "flex";
@@ -69,6 +142,159 @@
     mostrar("La cámara va en la app completa",
       "En esta demo puedes dibujar cuadro por cuadro, hacer pixel art, moldear y animar personajes 3D. La captura en vivo con tu cámara está en la app completa: únete como tester y pruébala en tu teléfono.");
   }
+  function mostrarAvisoExportar() {
+    mostrar("Exporta sin marca en la app completa",
+      "En la demo, el GIF, el vídeo y las imágenes salen con la marca «Hecho con Animador». Los archivos de modelo o datos (GLB, BVH, OBJ, STL, copias y pinceles) no se pueden exportar aquí. En la app completa exportas todo sin marca y guardas tus proyectos.");
+  }
+  function mostrarAvisoModelos() {
+    mostrar("Tus modelos van en la app completa",
+      "En esta demo solo puedes usar los personajes de ejemplo. Cargar modelos o animaciones propios (OBJ, GLB, GLTF, VRM, FBX o BVH) está en la app completa: únete como tester y pruébala en tu teléfono.");
+  }
+  function mostrarAvisoCopia() {
+    mostrar("Los proyectos se guardan en la app completa",
+      "Esta demo no guarda proyectos ni restaura copias: al cerrar o recargar se pierde tu trabajo. En la app completa tus proyectos quedan guardados en tu teléfono.");
+  }
+
+  // ---------- Exportaciones ----------
+  // GIF, vídeo, PNG/JPG/WebP y el JSON de datos que acompaña a una hoja de
+  // sprites salen (los visuales ya llevan marca desde exportar.js). Todo lo
+  // demás que la app intenta descargar o compartir se bloquea con aviso.
+  function extension(nombre) {
+    var coincidencia = /\.([a-z0-9]+)$/i.exec(String(nombre || "").trim());
+    return coincidencia ? coincidencia[1].toLowerCase() : "";
+  }
+  function exportacionPermitida(nombre, tipo) {
+    var ext = extension(nombre);
+    if (["gif", "png", "jpg", "jpeg", "webp", "mp4", "webm", "mov"].indexOf(ext) >= 0) return true;
+    if (ext === "json") {
+      // Solo el JSON de metadatos de sprites; no pinceles ni copias.
+      return !/\.pincel\.json$/i.test(nombre) && !/^animador-copia-/i.test(nombre);
+    }
+    if (!ext && /^(image|video)\//.test(tipo || "")) return true;
+    return false;
+  }
+
+  try {
+    var clicOriginal = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = function () {
+      if (this.download && !exportacionPermitida(this.download, "")) {
+        mostrarAvisoExportar();
+        return;
+      }
+      return clicOriginal.call(this);
+    };
+    document.addEventListener("click", function (evento) {
+      var enlace = evento.target.closest && evento.target.closest("a[download]");
+      if (enlace && !exportacionPermitida(enlace.getAttribute("download"), "")) {
+        evento.preventDefault();
+        evento.stopPropagation();
+        mostrarAvisoExportar();
+      }
+    }, true);
+  } catch (e) { /* sin interceptación de descargas en este navegador */ }
+
+  try {
+    if (navigator.share) {
+      var compartirOriginal = navigator.share.bind(navigator);
+      navigator.share = function (datos) {
+        var archivos = (datos && datos.files) || [];
+        var bloqueado = archivos.some(function (archivo) {
+          return !exportacionPermitida(archivo.name, archivo.type);
+        });
+        if (bloqueado) {
+          mostrarAvisoExportar();
+          return Promise.resolve();
+        }
+        return compartirOriginal(datos);
+      };
+    }
+  } catch (e) { /* compartir no disponible o no interceptable */ }
+
+  // ---------- Importar modelos propios ----------
+  var EXT_MODELO = ["glb", "gltf", "vrm", "fbx", "obj", "mtl", "bin", "bvh"];
+  function aceptaModelos(accept) {
+    var texto = String(accept || "").toLowerCase();
+    return EXT_MODELO.some(function (ext) { return texto.indexOf("." + ext) >= 0; }) ||
+      texto.indexOf("model/") >= 0;
+  }
+  function esCopiaSeguridad(input) {
+    return String(input.accept || "").toLowerCase().indexOf(".json") >= 0 &&
+      !input.id; // el input de restaurar copia se crea sin id; el de pinceles sí tiene
+  }
+  function bloquearEntradaArchivo(input) {
+    if (!input || input.type !== "file") return false;
+    if (input.id === "tArchivo" || input.id === "eImportar" || aceptaModelos(input.accept)) {
+      mostrarAvisoModelos();
+      return true;
+    }
+    if (esCopiaSeguridad(input)) {
+      mostrarAvisoCopia();
+      return true;
+    }
+    return false;
+  }
+
+  try {
+    var clicInputOriginal = HTMLInputElement.prototype.click;
+    HTMLInputElement.prototype.click = function () {
+      if (bloquearEntradaArchivo(this)) return;
+      return clicInputOriginal.call(this);
+    };
+  } catch (e) { /* el aviso por botón/cambio sigue cubriendo la ruta normal */ }
+
+  document.addEventListener("click", function (evento) {
+    var boton = evento.target.closest &&
+      evento.target.closest("button, [role='button'], .menu-opciones > *, .tarjeta, .opcion");
+    if (!boton) return;
+    var texto = (boton.textContent || "").replace(/\s+/g, " ").trim();
+    var formato3d = document.querySelector("#tFormatos .formato.activo");
+    var exportaBloqueado =
+      boton.id === "edExportar" ||
+      (boton.id === "tHacerExport" && formato3d &&
+        ["glb", "modelo", "bvh", "obj", "stl"].indexOf(formato3d.dataset.formato) >= 0) ||
+      /^(glb\b|obj con colores|stl para imprimir)/i.test(texto);
+    if (exportaBloqueado) {
+      evento.preventDefault();
+      evento.stopPropagation();
+      mostrarAvisoExportar();
+    } else if (boton.id === "tCargarVacio" || boton.id === "tImportarAnim" ||
+        /^(importar (un )?modelo|cambiar de modelo|importar una animación|cargar mi modelo)/i.test(texto)) {
+      evento.preventDefault();
+      evento.stopPropagation();
+      mostrarAvisoModelos();
+    } else if (/^(restaurar una copia|copia de seguridad de todo)/i.test(texto)) {
+      evento.preventDefault();
+      evento.stopPropagation();
+      mostrarAvisoCopia();
+    }
+  }, true);
+
+  document.addEventListener("change", function (evento) {
+    var input = evento.target;
+    if (!input || input.type !== "file" || !input.files || !input.files.length) return;
+    var archivos = Array.prototype.slice.call(input.files);
+    if (archivos.some(function (archivo) { return EXT_MODELO.indexOf(extension(archivo.name)) >= 0; })) {
+      evento.preventDefault();
+      evento.stopPropagation();
+      input.value = "";
+      mostrarAvisoModelos();
+    }
+  }, true);
+
+  ["dragover", "drop"].forEach(function (tipoEvento) {
+    document.addEventListener(tipoEvento, function (evento) {
+      var archivos = evento.dataTransfer && evento.dataTransfer.files;
+      if (!archivos || !archivos.length) return;
+      var hayModelo = Array.prototype.some.call(archivos, function (archivo) {
+        return EXT_MODELO.indexOf(extension(archivo.name)) >= 0;
+      });
+      if (hayModelo) {
+        evento.preventDefault();
+        evento.stopPropagation();
+        if (tipoEvento === "drop") mostrarAvisoModelos();
+      }
+    }, true);
+  });
 
   // Aprender limitado: un tutorial por modo y sin la guía larga de referencia.
   // La app completa trae todos los tutoriales, el curso en 5 niveles y la guía.
@@ -126,7 +352,7 @@
       if (sessionStorage.getItem("animadorDemoCta")) return;
       sessionStorage.setItem("animadorDemoCta", "1");
       mostrar("¿Te está gustando Animador?",
-        "Esto es solo la demo en el navegador. La app completa añade captura en vivo con la cámara, avatar que te copia y guardado de tus proyectos en el teléfono. Únete como tester desde la tienda NEONPLAY.");
+        "Esto es solo la demo en el navegador: exporta con marca de agua y no guarda tus proyectos. La app completa añade captura en vivo con la cámara, tus propios modelos, guardado en el teléfono y exportación sin marca. Únete como tester desde la tienda NEONPLAY.");
     }, 3 * 60 * 1000);
   }
   if (document.body) montar();
