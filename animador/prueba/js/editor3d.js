@@ -10,6 +10,7 @@ import { GLTFExporter } from './vendor/three/addons/exporters/GLTFExporter.js';
 import * as almacen from './almacen.js';
 import { construir, optimizar, RECETA_BASE, OPCIONES, PALETAS, PRESETS, recetaAlAzar, piezaNueva } from './modelador3d.js';
 import * as exportador from './exportar.js';
+import { montarCaraExtra } from './caraExtra.js';
 import { guardarArchivo, compartir, puedeCompartir, vibrar } from './nativo.js';
 
 const $ = (s) => document.querySelector(s);
@@ -785,6 +786,7 @@ function ponerModelo({ raiz: r, animaciones }) {
   mixer = clips.length ? new THREE.AnimationMixer(raiz) : null;
   sel = null;
   prepararHuesos();
+  montarCara();
   // quitar de las pistas los huesos que este modelo no tiene
   for (const k of Object.keys(P.pistas)) if (!porId.has(k)) delete P.pistas[k];
   encuadrar();
@@ -3438,7 +3440,16 @@ export async function compartirRapido() {
   if (ultimo && puedeCompartir()) { try { await compartir(ultimo); } catch { /* cancelado */ } }
 }
 
-export const pruebas3D = { gestosCara: (g, est = { suave: {} }) => gestosVivoDeCara(est, g, false), get parametrosBase() { return PAR_BASE; }, cerrarBucle: () => cerrarBucle(), mejorPunto: (d, fr) => mejorPuntoDeAnimacion(d, fr), bibliotecaAnim: (id) => ponerDeBiblioteca({ id }),  visema: (c, fr) => ponerVisema(c, fr), guino: (l) => guino(l), influenciasVRM: () => Object.fromEntries(Object.entries(raiz?.userData?.vrm?.formas || {}).map(([k, b]) => [k, b.map((x) => +x.malla.morphTargetInfluences[x.i].toFixed(2))])), pasoVivo: (b, asp, modo, est) => pasoVivo(b, asp, typeof modo === 'string' ? MODOS_CAPTURA[modo] : modo, est), get gestosVivo() { return vivo?.gestos; }, get micVivo() { const m = vivo?.mic; if (!m) return null; m.an.getByteFrequencyData(m.datos); return { estado: m.ctx.state, cod: m.cod, suma: m.datos.reduce((a, b) => a + b, 0), pistas: vivo.stream.getAudioTracks().length }; }, vozEnBoca: (a, desde, n) => vozEnBoca(a, desde, n), importarAnimacion: (archivo, opc) => importarAnimacion(archivo, opc), importarVarias: (l) => importarVarias(l), get clips() { return clips; }, convertirClip: (i) => convertirClip(i), posPieza: (i = 0) => { reposo(); const m = piezasMallas.filter((x) => !x.userData.espejo)[i]; return m ? aPantalla(m.getWorldPosition(new THREE.Vector3())) : null; }, nPiezasMallas: () => piezasMallas.length, anime: (k = 'estudiante') => usarReceta(structuredClone((PRESETS[k] || PRESETS.estudiante).receta), 'Personaje anime listo'), get piezaSel() { return piezaSel; }, get triangulos() { return triangulos; }, modoT: (m) => ponerModoT(m), pestana: (t) => cambiarPestana(t), get P() { return P; }, get huesos() { return huesos; }, get sel() { return sel; }, elegir: (id) => { sel = id; todo(); }, irA: (i) => irA(i), parar: () => { pararReproduccion(); pararClip(); }, guardar: () => guardar(), get pelo() { return pelo && { fase: pelo.fase, mechones: pelo.mechones.length, actual: pelo.actual.length, marcados: pelo.mallas.reduce((s, x) => s + x.marca.reduce((a, b) => a + b, 0), 0) }; }, clavePrueba: (id, fr, grados) => { const h = porId.get(id); aplicarPose(fr); h.obj.quaternion.copy(h.resto).multiply(giroMundo(h, { y: grados })); ponerClave(h, fr); }, pose: (fr) => aplicarPose(fr), generarCara: (p) => generarCara(p, true), get formas() { return nombresFormas(); }, expresion: (k) => ponerExpresion(k), hablar: () => hablarAutomatico(2), parpadeos: () => parpadeos(), get gestos() { return P.gestos; }, influencias: () => mallasModelo().filter((m) => m.morphTargetInfluences).map((m) => m.morphTargetInfluences.map((x) => +x.toFixed(2))), fisica: (id, preset = 'cola') => { const p = PRESETS_FISICA[preset]; (P.fisicas ||= []).push({ raiz: id, preset, rigidez: p.rigidez, amortiguacion: p.amortiguacion, gravedad: p.gravedad, suelo: true }); }, simular: () => simularFisicas(), poseLista: (k) => aplicarPoseLista(k), espejo: () => poseEspejo(), mano: (t, l) => poseMano(t, l), get escena() { return escenaConf(); }, aplicarEscena: () => aplicarEscena(), get ultimoAviso() { return null; }, aPantalla: (id) => aPantalla(porId.get(id).obj.getWorldPosition(new THREE.Vector3())), anilloPantalla: (eje, ang) => { actualizarGizmo(); const g = gizmo.children.find((x) => x.userData.eje === eje); g.updateMatrixWorld(true); return aPantalla(new THREE.Vector3(Math.cos(ang), Math.sin(ang), 0).applyMatrix4(g.matrixWorld)); }, get gizmoVisible() { return !!gizmo?.visible; }, mov: (id) => aplicarMovimiento(id), propagar: (n) => propagarArreglo(n), apuntar: () => apuntar(), get ultimaCaptura() { return ultimaCaptura; }, captura: (datos, modo = 'sitio') => aplicarCaptura(datos, typeof modo === 'string' ? MODOS_CAPTURA[modo] : modo), capturarVideo: (archivo, modo = 'sitio', conRecorte = false) => capturarDeVideo(archivo, MODOS_CAPTURA[modo], !conRecorte), vivo: () => empezarVivo(), salirVivo: () => salirVivo(), get enVivo() { return vivo && { buffer: vivo.buffer.length, grabando: !!vivo.grabador }; }, capturarDos: (a, b) => capturarDeVideo([a, b], { ...MODOS_CAPTURA.sitio, espejo: false }), mundo: (id) => porId.get(id).obj.getWorldPosition(new THREE.Vector3()).toArray(),
+export const pruebas3D = { medirCara: (n = 400, nr = 40) => {
+    const c = caraExtra; if (!c) return null;
+    const antes = P.gestos; P.gestos = { bocaAbierta: [{ f: 0, v: 0.5 }], entrecerrar: [{ f: 0, v: 0.3 }], sonrisa: [{ f: 0, v: 0.4 }], cejasArriba: [{ f: 0, v: 0.5 }] };
+    const t = (fn, k) => { fn(); const a = performance.now(); for (let i = 0; i < k; i++) fn(); return (performance.now() - a) / k; };
+    const conAp = t(() => aplicarGestos(0), n); caraExtra = null; const sinAp = t(() => aplicarGestos(0), n); caraExtra = c;
+    const gl = renderer.getContext(), px = new Uint8Array(4), sync = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); // la lectura obliga a terminar el dibujo
+    const conR = t(() => { c.grupo.visible = true; aplicarPose(0); render(); sync(); }, nr), sinR = t(() => { c.grupo.visible = false; aplicarPose(0); render(); sync(); }, nr); c.grupo.visible = true;
+    P.gestos = antes;
+    return { aplicarConMs: +conAp.toFixed(4), aplicarSinMs: +sinAp.toFixed(4), dibujoConMs: +conR.toFixed(2), dibujoSinMs: +sinR.toFixed(2) };
+  }, get camara() { return camara; }, ocultarAyudas: (v) => { grupoAyudas.visible = !v; }, gestosPrueba: (g) => { P.gestos = {}; for (const [k, v] of Object.entries(g)) P.gestos[k] = [{ f: 0, v, curva: 'lineal' }]; aplicarPose(0); render(); }, get orbita() { return orb; }, get caraExtra() { return caraExtra; }, dibujar: () => render(), get raiz() { return raiz; }, get huesosLista() { return huesos; }, THREE, gestosCara: (g, est = { suave: {} }) => gestosVivoDeCara(est, g, false), get parametrosBase() { return PAR_BASE; }, cerrarBucle: () => cerrarBucle(), mejorPunto: (d, fr) => mejorPuntoDeAnimacion(d, fr), bibliotecaAnim: (id) => ponerDeBiblioteca({ id }),  visema: (c, fr) => ponerVisema(c, fr), guino: (l) => guino(l), influenciasVRM: () => Object.fromEntries(Object.entries(raiz?.userData?.vrm?.formas || {}).map(([k, b]) => [k, b.map((x) => +x.malla.morphTargetInfluences[x.i].toFixed(2))])), pasoVivo: (b, asp, modo, est) => pasoVivo(b, asp, typeof modo === 'string' ? MODOS_CAPTURA[modo] : modo, est), get gestosVivo() { return vivo?.gestos; }, get micVivo() { const m = vivo?.mic; if (!m) return null; m.an.getByteFrequencyData(m.datos); return { estado: m.ctx.state, cod: m.cod, suma: m.datos.reduce((a, b) => a + b, 0), pistas: vivo.stream.getAudioTracks().length }; }, vozEnBoca: (a, desde, n) => vozEnBoca(a, desde, n), importarAnimacion: (archivo, opc) => importarAnimacion(archivo, opc), importarVarias: (l) => importarVarias(l), get clips() { return clips; }, convertirClip: (i) => convertirClip(i), posPieza: (i = 0) => { reposo(); const m = piezasMallas.filter((x) => !x.userData.espejo)[i]; return m ? aPantalla(m.getWorldPosition(new THREE.Vector3())) : null; }, nPiezasMallas: () => piezasMallas.length, anime: (k = 'estudiante') => usarReceta(structuredClone((PRESETS[k] || PRESETS.estudiante).receta), 'Personaje anime listo'), get piezaSel() { return piezaSel; }, get triangulos() { return triangulos; }, modoT: (m) => ponerModoT(m), pestana: (t) => cambiarPestana(t), get P() { return P; }, get huesos() { return huesos; }, get sel() { return sel; }, elegir: (id) => { sel = id; todo(); }, irA: (i) => irA(i), parar: () => { pararReproduccion(); pararClip(); }, guardar: () => guardar(), get pelo() { return pelo && { fase: pelo.fase, mechones: pelo.mechones.length, actual: pelo.actual.length, marcados: pelo.mallas.reduce((s, x) => s + x.marca.reduce((a, b) => a + b, 0), 0) }; }, clavePrueba: (id, fr, grados) => { const h = porId.get(id); aplicarPose(fr); h.obj.quaternion.copy(h.resto).multiply(giroMundo(h, { y: grados })); ponerClave(h, fr); }, pose: (fr) => aplicarPose(fr), generarCara: (p) => generarCara(p, true), get formas() { return nombresFormas(); }, expresion: (k) => ponerExpresion(k), hablar: () => hablarAutomatico(2), parpadeos: () => parpadeos(), get gestos() { return P.gestos; }, influencias: () => mallasModelo().filter((m) => m.morphTargetInfluences).map((m) => m.morphTargetInfluences.map((x) => +x.toFixed(2))), fisica: (id, preset = 'cola') => { const p = PRESETS_FISICA[preset]; (P.fisicas ||= []).push({ raiz: id, preset, rigidez: p.rigidez, amortiguacion: p.amortiguacion, gravedad: p.gravedad, suelo: true }); }, simular: () => simularFisicas(), poseLista: (k) => aplicarPoseLista(k), espejo: () => poseEspejo(), mano: (t, l) => poseMano(t, l), get escena() { return escenaConf(); }, aplicarEscena: () => aplicarEscena(), get ultimoAviso() { return null; }, aPantalla: (id) => aPantalla(porId.get(id).obj.getWorldPosition(new THREE.Vector3())), anilloPantalla: (eje, ang) => { actualizarGizmo(); const g = gizmo.children.find((x) => x.userData.eje === eje); g.updateMatrixWorld(true); return aPantalla(new THREE.Vector3(Math.cos(ang), Math.sin(ang), 0).applyMatrix4(g.matrixWorld)); }, get gizmoVisible() { return !!gizmo?.visible; }, mov: (id) => aplicarMovimiento(id), propagar: (n) => propagarArreglo(n), apuntar: () => apuntar(), get ultimaCaptura() { return ultimaCaptura; }, captura: (datos, modo = 'sitio') => aplicarCaptura(datos, typeof modo === 'string' ? MODOS_CAPTURA[modo] : modo), capturarVideo: (archivo, modo = 'sitio', conRecorte = false) => capturarDeVideo(archivo, MODOS_CAPTURA[modo], !conRecorte), vivo: () => empezarVivo(), salirVivo: () => salirVivo(), get enVivo() { return vivo && { buffer: vivo.buffer.length, grabando: !!vivo.grabador }; }, capturarDos: (a, b) => capturarDeVideo([a, b], { ...MODOS_CAPTURA.sitio, espejo: false }), mundo: (id) => porId.get(id).obj.getWorldPosition(new THREE.Vector3()).toArray(),
   // v2: rig / cara / looks / motion matching (para pruebas)
   rig: () => rigConf(), nonRoll: () => aplicarNonRoll(rigConf()), correctivos: () => aplicarCorrectivos(), footIK: () => aplicarFootIK(),
   visema: (c) => ponerVisema(c), look: (n) => aplicarLook(n),
@@ -4366,7 +4377,19 @@ const PASOS_CARA = [
 let marcandoCara = null, proxyCara = null, marcasCara = null;
 
 function mallasModelo() { const l = []; raiz?.traverse((o) => { if (o.isMesh && !o.userData.esContorno && o.geometry?.attributes.position && !grupoAyudas.children.includes(o)) l.push(o); }); return l; }
-function nombresFormas() { const s = new Set(); for (const m of mallasModelo()) for (const k of Object.keys(m.morphTargetDictionary || {})) s.add(k); for (const k of Object.keys(raiz?.userData?.vrm?.formas || {})) s.add(k); return [...s]; }
+let caraExtra = null; // cara viva para los modelos sin formas (caraExtra.js)
+function montarCara() {
+  try { caraExtra?.quitar(); } catch { /* ya no está */ }
+  caraExtra = null;
+  // solo modelos de archivo o de la galería: ni el muñeco de práctica ni los personajes del creador llevan cara superpuesta;
+  // con formas propias (VRM, el Robot con sus emociones) tampoco hace falta
+  if (!raiz || !['archivo', 'biblioteca'].includes(P?.modelo?.tipo) || formasPropias().length) return;
+  reposo(); raiz.updateMatrixWorld(true);
+  try { caraExtra = montarCaraExtra({ THREE, raiz, huesos, mallas: mallasModelo() }); } catch (e) { console.warn('cara extra', e); caraExtra = null; }
+  if (caraExtra) caraExtra.aplicar({}, valorGesto, 0);
+}
+function formasPropias() { const s = new Set(); for (const m of mallasModelo()) for (const k of Object.keys(m.morphTargetDictionary || {})) s.add(k); for (const k of Object.keys(raiz?.userData?.vrm?.formas || {})) s.add(k); return [...s]; }
+function nombresFormas() { const p = formasPropias(); return caraExtra && !p.length ? [...caraExtra.formas] : p; }
 
 // copia sin huesos del modelo en reposo (para tocar la cara rápido, sin calcular la piel en cada toque)
 function crearProxyCara() {
@@ -4504,6 +4527,7 @@ async function generarCara(puntos, guardarModelo) {
     }
     if (!tocadas) throw new Error('no encontré vértices cerca de los puntos marcados');
     P.cara = { puntos };
+    montarCara(); // ya tiene formas propias: la cara superpuesta se retira
     if (guardarModelo) {
       // el modelo con su cara se guarda en el proyecto (el anterior se conserva como original para poder volver)
       const imp = await import('./importarModelo.js');
@@ -4533,6 +4557,7 @@ function valorGesto(pista, fr) {
 }
 function aplicarGestos(fr) {
   const G = P?.gestos; if (!G) return;
+  if (caraExtra) caraExtra.aplicar(G, valorGesto, fr);
   for (const m of mallasModelo()) {
     if (!m.morphTargetDictionary) continue;
     for (const [k, i] of Object.entries(m.morphTargetDictionary)) m.morphTargetInfluences[i] = G[k] ? valorGesto(G[k], fr) : 0;
