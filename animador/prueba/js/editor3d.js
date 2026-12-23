@@ -1470,7 +1470,7 @@ function convertirClip(i) {
     for (const h of huesos) ponerClave(h, k, h.esRaiz, 'lineal');
   }
   mixer.stopAllAction();
-  P.duracion = limitar(total, 2, 300);
+  P.duracion = limitar(total, 2, MAX_FOT);
   f = 0; cerrarHoja(); todo(); programarGuardado();
   avisar(`«${nombreClip(clip, i)}» convertida: ${total} fotogramas de claves que ya puedes retocar`, 4000);
   emitir('movimiento3d');
@@ -1752,7 +1752,9 @@ const PAR_BASE = {
   pelvisParte: 0.4, atrasFactor: 0.5, flexDead: 0.85, flexPercentil: 0.8, profGain: 1, profUmbral: 0.97, cabezaBase: 0.2,
 };
 const parametros = () => ({ ...PAR_BASE, ...(window.__par || {}) });
-let cancelarCaptura = false, ultimaCaptura = null;
+// límite de la línea de tiempo (fotogramas): 60 s a 30 fps. Un solo sitio para cambiarlo.
+const MAX_FOT = 1800;
+let cancelarCaptura = false, ultimaCaptura = null, capturasExtra = [];
 // origen: 'archivo' (elegir de la galería), 'camara' (grabar ahora) o un File ya recibido con «Compartir»
 let videoRecibido = null;
 export function recibirVideo(archivo) {
@@ -1767,6 +1769,16 @@ function pintarBotonRecibido() {
   b.hidden = !videoRecibido;
   if (videoRecibido) b.querySelector('span').textContent = `Usar el vídeo recibido (${videoRecibido.name})`;
 }
+// una persona de las analizadas junto a la primera: se pone en el personaje abierto, en el fotograma actual
+function usarPersonaExtra(i) {
+  const d = capturasExtra[i];
+  if (!d || !raiz) return;
+  if (d.detectados < Math.max(2, d.cuadros.length * 0.3)) { avisar('A esa persona casi no se la veía en el vídeo: no hay movimiento que copiar.', 5000); return; }
+  const n = aplicarCaptura(d, { ...MODOS_CAPTURA.sitio, espejo: false });
+  ultimaCaptura = d;
+  avisar(`Movimiento de la persona ${i + 2} copiado: ${n} fotogramas desde el ${f + 1}. (La app maneja un personaje por proyecto: para tener a las dos en pantalla, ábrelas en proyectos distintos.)`, 7000);
+  emitir('captura3d');
+}
 function menuCaptura(origen = 'archivo') {
   if (!raiz) return;
   if (!huesos.some((h) => h.rol === 'cadera') || !huesos.some((h) => h.rol.startsWith('brazo'))) {
@@ -1780,6 +1792,8 @@ function menuCaptura(origen = 'archivo') {
     ...Object.entries(MODOS_CAPTURA).map(([id, m]) => [m.nombre, 'varita', () => usar({ ...m, espejo: false })]),
     ['En el sitio y como espejo (vídeos de la cámara frontal)', 'varita', () => usar({ ...MODOS_CAPTURA.sitio, espejo: true })],
     ...(origen === 'archivo' ? [['Con dos cámaras: elige 2 vídeos del mismo movimiento (más preciso)', 'video', () => elegirDosVideos()]] : []),
+    // personas que se analizaron a la vez en el último vídeo: se pueden poner en el personaje abierto sin volver a analizar
+    ...capturasExtra.map((d, i) => [`Usar a la persona ${i + 2} del último vídeo (ya analizada)`, 'varita', () => usarPersonaExtra(i)]),
   ]);
 }
 // ---------- avatar en directo: tu modelo te copia con la cámara frontal ----------
@@ -2155,7 +2169,7 @@ function elegirAnimacion() {
 async function importarVarias(archivos) {
   const inicio = f; let puestas = 0;
   for (const a of archivos) {
-    if (300 - f < 8) { avisar(`No cabe más en la línea de tiempo: se pusieron ${puestas} de ${archivos.length} animaciones`, 5000); break; }
+    if (MAX_FOT - f < 8) { avisar(`No cabe más en la línea de tiempo: se pusieron ${puestas} de ${archivos.length} animaciones`, 5000); break; }
     const n = await importarAnimacion(a, { clip: 'mejor', sinPreguntar: true });
     if (!n) continue;
     puestas++; f = Math.min(299, f + n + 6);
@@ -2166,8 +2180,8 @@ async function importarVarias(archivos) {
 async function importarAnimacion(archivo, opciones = {}) {
   capaAct = null; // estas acciones trabajan sobre la animación base
   cerrarHoja(); pararReproduccion(); pararClip();
-  const maxF = 300 - f;
-  if (maxF < 4) { avisar('Ve a un fotograma anterior: no queda sitio en la línea de tiempo (máximo 300).', 4000); return; }
+  const maxF = MAX_FOT - f;
+  if (maxF < 4) { avisar('Ve a un fotograma anterior: no queda sitio en la línea de tiempo (máximo ' + MAX_FOT + ').', 4000); return; }
   const carga = $('#tCargando'), texto = $('#tCargando span');
   carga.hidden = false; texto.textContent = 'Leyendo la animación…';
   try {
@@ -2306,7 +2320,7 @@ async function ponerAnimacion(aj, abierta, i, archivo, opciones) {
       const r = mejorPuntoDeAnimacion(todo, Math.max(0, f - 1));
       if (r) { inicio = r.k / P.fps; nota = r.k ? ` empezando en el segundo ${inicio.toFixed(1)} (la pose más parecida a la tuya: ${r.puntaje.toFixed(0)}° de diferencia, desde el principio habría sido ${r.puntajeInicio.toFixed(0)}°)` : ' (el principio ya era el punto más parecido)'; }
     } else if (inicio) nota = ` empezando en el segundo ${inicio.toFixed(1)}`;
-    const datos = aj.animacionAPuntos(abierta, i, { fps: P.fps, maxF: 300 - f, inicio });
+    const datos = aj.animacionAPuntos(abierta, i, { fps: P.fps, maxF: MAX_FOT - f, inicio });
     ultimaCaptura = datos;
     const n = aplicarCaptura(datos, opciones.modo || MODOS_CAPTURA.sitio);
     if (prev) mezclarEntrada(prev, f, Math.min(6, n - 1));
@@ -2320,8 +2334,8 @@ async function ponerAnimacion(aj, abierta, i, archivo, opciones) {
 async function capturarDeVideo(archivo, modo, sinRecorte = false) {
   capaAct = null; // estas acciones trabajan sobre la animación base
   cerrarHoja(); pararReproduccion(); pararClip();
-  const maxF = 300 - f;
-  if (maxF < 4) { avisar('Ve a un fotograma anterior: no queda sitio en la línea de tiempo (máximo 300).', 4000); return; }
+  const maxF = MAX_FOT - f;
+  if (maxF < 4) { avisar('Ve a un fotograma anterior: no queda sitio en la línea de tiempo (máximo ' + MAX_FOT + ').', 4000); return; }
   const carga = $('#tCargando'), texto = $('#tCargando span');
   carga.hidden = false; cancelarCaptura = false;
   const btn = document.createElement('button');
@@ -2331,7 +2345,7 @@ async function capturarDeVideo(archivo, modo, sinRecorte = false) {
   try {
     const cap = await import('./captura.js');
     const opc = (pre) => ({ cara: nombresFormas().length > 0, fps: P.fps, maxSeg: Math.min(20, maxF / P.fps) + (Array.isArray(archivo) ? 4 : 0), progreso: (v, t) => { texto.textContent = pre + t; }, cancelado: () => cancelarCaptura });
-    let datos;
+    let datos, voz = false;
     if (Array.isArray(archivo)) { // dos cámaras
       const d1 = await cap.analizarVideo(archivo[0], opc('Vídeo 1 de 2 · '));
       const d2 = await cap.analizarVideo(archivo[1], opc('Vídeo 2 de 2 · '));
@@ -2346,33 +2360,45 @@ async function capturarDeVideo(archivo, modo, sinRecorte = false) {
       let tramo = { inicio: 0, fin: Infinity };
       if (!sinRecorte) {
         carga.hidden = true;
-        tramo = await (await import('./recorte.js')).elegirTramo(archivo, Math.min(20, maxF / P.fps));
+        tramo = await (await import('./recorte.js')).elegirTramo(archivo, Math.min(60, maxF / P.fps));
         if (!tramo) return; // cancelado
         carga.hidden = false;
       }
-      // con varias personas en el vídeo, elegir a quién copiar
-      let persona = null;
+      // con varias personas en el vídeo, elegir a quién copiar (hasta 3)
+      let personas = null;
       texto.textContent = 'Buscando personas en el vídeo…';
       const ps = await cap.personasEn(archivo, tramo.inicio || 0, tramo.fin ?? Infinity);
       if (ps.personas.length > 1) {
         carga.hidden = true;
-        persona = await (await import('./recorte.js')).elegirPersona(ps);
-        if (!persona) return;
+        const gamaBaja = (navigator.deviceMemory && navigator.deviceMemory <= 4) || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4);
+        personas = await (await import('./recorte.js')).elegirPersonas({ ...ps, max: 3, gamaBaja });
+        if (!personas) return;
         carga.hidden = false;
       }
-      datos = await cap.analizarVideo(archivo, { ...opc(''), ...tramo, persona });
+      voz = !!tramo.voz;
+      const seg = Math.min(tramo.fin ?? Infinity, 1e9) - (tramo.inicio || 0);
+      const ops = { ...opc(''), ...tramo, maxSeg: Math.min(60, maxF / P.fps), personas, persona: personas?.length === 1 ? personas[0] : null };
+      if (isFinite(seg) && seg <= 12.5 && !(personas?.length > 1)) datos = await cap.analizarVideo(archivo, ops); // corto y una persona: de una vez
+      else {
+        try { datos = await cap.analizarPorTramos(archivo, ops); }
+        catch (e) {
+          if (e?.message === 'cancelado' && e.tramosHechos) { avisar(`Parado en la parte ${e.tramosHechos} de ${e.tramosTotal}. Lo hecho está guardado: vuelve a elegir el mismo vídeo con el mismo tramo y sigue desde ahí.`, 7000); return; }
+          throw e;
+        }
+      }
     }
     ultimaCaptura = datos;
+    capturasExtra = datos.extras || [];
     if (datos.detectados < Math.max(2, datos.cuadros.length * 0.3)) throw new Error('No encontré a una persona en la mayor parte del vídeo. Graba de cuerpo entero, con buena luz y sin otras personas.');
     texto.textContent = 'Pasando el movimiento al modelo…';
     await new Promise((r) => setTimeout(r, 30));
     const n = aplicarCaptura(datos, modo);
     const nCara = aplicarCaraCaptura(datos, modo);
-    const nHabla = await vozEnBoca(archivo, f, n).catch(() => 0);
+    const nHabla = voz ? await vozEnBoca(archivo, f, n).catch(() => 0) : 0; // solo si se pidió: con música inventa bocas
     if (!nCara || !P.gestos?.entrecerrar?.length) parpadeosEn(f, n);
     if (nHabla || !nCara) { aplicarPose(f); programarGuardado(); }
     const dc = datos.dosCamaras;
-    avisar(`Movimiento copiado${dc ? ` con 2 cámaras (desfase ${dc.desfase} fotog., ${dc.angulo}° entre cámaras)` : ''}${nCara ? ' (con la cara: ' + nCara + ' gestos)' : ''}${nHabla ? ' · boca con tu voz' : ''}: ${n} fotogramas desde el ${f + 1}${datos.recortado ? ' (vídeo recortado al máximo)' : ''}. Revísalo y retoca las poses que fallen.`, 6000);
+    avisar(`Movimiento copiado${dc ? ` con 2 cámaras (desfase ${dc.desfase} fotog., ${dc.angulo}° entre cámaras)` : ''}${nCara ? ' (con la cara: ' + nCara + ' gestos)' : ''}${nHabla ? ' · boca con tu voz' : ''}${capturasExtra.length ? ` · también analicé a ${capturasExtra.length} persona(s) más: ⋮ → «Movimiento desde un vídeo» → «Usar a la persona 2»` : ''}: ${n} fotogramas desde el ${f + 1}${datos.recortado ? ' (vídeo recortado al máximo)' : ''}. Revísalo y retoca las poses que fallen.`, 6000);
     emitir('captura3d');
   } catch (e) {
     if (e?.message !== 'cancelado') { console.error(e); avisar('No se pudo copiar el movimiento: ' + (e?.message || e), 6000); }
@@ -3440,7 +3466,7 @@ export async function compartirRapido() {
   if (ultimo && puedeCompartir()) { try { await compartir(ultimo); } catch { /* cancelado */ } }
 }
 
-export const pruebas3D = { medirCara: (n = 400, nr = 40) => {
+export const pruebas3D = { capturar: (archivo) => capturarDeVideo(archivo, { ...MODOS_CAPTURA.sitio, espejo: false }), ponerBaile: async (id) => { f = 0; const texto = await (await fetch(`recursos/animaciones/${id}.bvh`)).text(); await importarAnimacion(new File([texto], id + '.bvh'), { clip: 0 }); }, medirCara: (n = 400, nr = 40) => {
     const c = caraExtra; if (!c) return null;
     const antes = P.gestos; P.gestos = { bocaAbierta: [{ f: 0, v: 0.5 }], entrecerrar: [{ f: 0, v: 0.3 }], sonrisa: [{ f: 0, v: 0.4 }], cejasArriba: [{ f: 0, v: 0.5 }] };
     const t = (fn, k) => { fn(); const a = performance.now(); for (let i = 0; i < k; i++) fn(); return (performance.now() - a) / k; };
@@ -4528,6 +4554,7 @@ async function generarCara(puntos, guardarModelo) {
     if (!tocadas) throw new Error('no encontré vértices cerca de los puntos marcados');
     P.cara = { puntos };
     montarCara(); // ya tiene formas propias: la cara superpuesta se retira
+    if ($('#tHojaCara') && !$('#tHojaCara').hidden) pintarHojaCara();
     if (guardarModelo) {
       // el modelo con su cara se guarda en el proyecto (el anterior se conserva como original para poder volver)
       const imp = await import('./importarModelo.js');
@@ -4869,8 +4896,10 @@ function pintarHojaCara() {
   const btn = (t, fn, cls = '') => { const b = el('button', 'boton ' + cls); b.textContent = t; b.addEventListener('click', fn); return b; };
   // en los VRM las formas sueltas no tienen nombre (0, 1, 2…): se ocultan; sus expresiones ya están como formas de la app
   const nombres = nombresFormas().filter((k) => !(raiz?.userData?.vrm && /^\d+$/.test(k))), propias = FORMAS_CARA.every(([k]) => nombres.includes(k));
-  if (!propias) {
-    c.appendChild(ayudaP(nombres.length
+  if (!propias || caraExtra) {
+    c.appendChild(ayudaP(caraExtra
+      ? 'Este modelo no trae cara animable: la app le pone una encima (' + caraExtra.vias.join(', ') + '). Si prefieres que la propia malla se deforme (boca, ojos, cejas), marca 4 puntos y se crean 8 formas reales; la cara de la app se retira.'
+      : nombres.length
       ? `Tu modelo trae ${nombres.length} formas faciales propias (abajo). También puedes crear las de la app: boca que se abre, sonrisa, cejas y ojos.`
       : 'Tu modelo no trae formas para la cara. La app las crea: marca 4 puntos (boca, esquina de la boca, ceja y ojo) y se generan 8 formas animables.'));
     const b = btn('Crear la cara (marcar 4 puntos)', empezarMarcarCara, 'principal ancho'); b.id = 'tCaraCrear'; c.appendChild(b);

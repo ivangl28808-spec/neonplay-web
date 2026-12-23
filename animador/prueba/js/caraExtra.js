@@ -17,10 +17,12 @@ const OJOS_CONOCIDOS = {
   Alien001: { W: 218.9, y0: 43.1, o: [[36.6, 100.2, 19.7, 21.4], [-36.6, 100.2, 19.7, 21.4]] },
   Bat002: { W: 289.5, y0: 11.2, o: [[35.9, 103.9, 19.6, 21.5], [-35.9, 103.9, 19.6, 21.5]] },
   Cactus001: { W: 236.7, y0: 46.8, o: [[55.5, 83, 20, 23.5], [-55.5, 83, 20, 23.5]] },
-  Cyclops: { W: 163.7, y0: 60, o: [[-0.4, 100, 28, 25]] },
-  Demon001: { W: 197.8, y0: 59, o: [[46.5, 82, 20, 22.5], [-46.5, 82, 20, 22.5]] },
+  Cyclops: { W: 163.7, y0: 60, o: [[-0.4, 103.5, 26.5, 23.5]], piel: [118, 92, 62] }, // piel: el color de la textura en esa zona no coincide con lo que se ve, se pone a mano
+  Demon001: { W: 197.8, y0: 59, o: [[44.5, 87, 16.6, 16.5], [-44.5, 87, 16.6, 16.5]] },
   Ghost: { W: 136.8, y0: 48.9, o: [[37, 92, 19.6, 19], [-37, 92, 19.6, 19]] },
   YellowDragon: { W: 303.1, y0: 16.9, o: [[45.7, 90.1, 11.4, 14.5], [-45.7, 90.1, 11.4, 14.5]] },
+  // Humano low poly: los ojos son dos bolitas modeladas; el párpado piel las tapa al parpadear (la cabeza no es simétrica en su pose de reposo)
+  Human_Mesh: { W: 71.7, y0: 429.65, o: [[-13.5, 473.8, 3.0, 3.0], [14.8, 476.6, 3.1, 3.1]], piel: [220, 168, 122] },
   Sphere035: { W: 168.4, y0: 58.7, o: [[46.4, 100.5, 17.3, 20.8], [-46.4, 100.5, 17.3, 20.8]] },
 };
 
@@ -137,11 +139,15 @@ export function montarCaraExtra({ THREE, raiz, huesos, mallas }) {
   // el color de la piel alrededor de los ojos pintados: el párpado
   const pielDe = (o) => {
     // el color más repetido en un anillo alrededor del ojo (la piel; no los cuernos ni las pestañas)
-    const v = ptsM.filter((q) => { const dx = (q.x - o.x) / o.rx, dy = (q.y - o.y) / o.ry, d = Math.hypot(dx, dy); return !q.osc && d > 1.05 && d < 2.0 && q.z > z1 - W * 0.6; });
+    const v = ptsM.filter((q) => { const dx = (q.x - o.x) / o.rx, dy = (q.y - o.y) / o.ry, d = Math.hypot(dx, dy); return !q.osc && d > 1.08 && d < 1.7 && q.y > o.y - o.ry * 0.2 && q.z > z1 - W * 0.6; });
     if (v.length < 6) return null;
-    const cubos = new Map();
-    for (const q of v) { const k = (q.r >> 5) * 64 + (q.g >> 5) * 8 + (q.b >> 5); const c = cubos.get(k) || { n: 0, r: 0, g: 0, b: 0 }; c.n++; c.r += q.r; c.g += q.g; c.b += q.b; cubos.set(k, c); }
-    const m = [...cubos.values()].sort((u, w) => w.n - u.n)[0];
+    // el color de la piel: mediana de lo que se parece a lo habitual del anillo (ni sombras pintadas ni dientes)
+    const lum = (q) => q.r * 0.3 + q.g * 0.59 + q.b * 0.11;
+    const ls = v.map(lum).sort((x, y) => x - y), p50 = ls[ls.length >> 1];
+    const claros = v.filter((q) => lum(q) >= p50 * 0.5 && lum(q) <= p50 * 1.6);
+    const cubos = new Map(); // el grupo de color más repetido (cubos de 16 niveles): la piel, no los cuernos ni los dientes
+    for (const q of claros) { const k = (q.r >> 4) * 256 + (q.g >> 4) * 16 + (q.b >> 4); const c = cubos.get(k) || { n: 0, r: 0, g: 0, b: 0 }; c.n++; c.r += q.r; c.g += q.g; c.b += q.b; cubos.set(k, c); }
+    const m = [...cubos.values()].sort((u, w) => w.n - u.n)[0] || { n: 1, r: 200, g: 190, b: 180 };
     return [m.r / m.n, m.g / m.n, m.b / m.n];
   };
 
@@ -161,18 +167,26 @@ export function montarCaraExtra({ THREE, raiz, huesos, mallas }) {
   const hacerOjo = (spec, pintado, lado) => {
     // la parte más adelantada de lo que hay en la zona del ojo (un ojo esférico: su polo)
     const zona = ptsM.filter((q) => Math.abs(q.x - spec.x) < spec.rx * 0.8 && Math.abs(q.y - spec.y) < spec.ry * 0.8).map((q) => q.z).sort((u, v) => u - v);
-    const hit = zona.length >= 3 ? { pt: new V(spec.x, spec.y, zona[Math.floor(zona.length * 0.92)]), n: new V(0, 0, 1) } : sobre(spec.x, spec.y);
+    const pz = pintado ? 0.995 : 0.92; // un ojo pintado en una bola que sobresale: el párpado va por delante del polo
+    const hit = zona.length >= 3 ? { pt: new V(spec.x, spec.y, zona[Math.min(zona.length - 1, Math.floor(zona.length * pz))]), n: new V(0, 0, 1) } : sobre(spec.x, spec.y);
     if (!hit) return null;
-    const sag = (spec.rx * spec.rx) / (W * 1.0) + W * 0.006; // la superficie curva por debajo del disco plano
+    const sag = pintado ? W * 0.012 : (spec.rx * spec.rx) / (W * 1.0) + W * 0.006; // la superficie curva por debajo del disco plano
     const pose = base(hit, sag, arribaMundo);
-    const o = { lado, rx: spec.rx, ry: spec.ry, pintado };
+    const o = { lado, rx: spec.rx, ry: spec.ry, pintado, col: null };
     if (pintado) {
-      const col = pielDe(spec) || [200, 190, 180];
-      const mat = new THREE.MeshBasicMaterial({ polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+      const col = (conocido && conocido.piel) || pielDe(spec) || [200, 190, 180];
+      // con el mismo tipo de material que el modelo (y sus luces): un color plano sin luz sale más claro que la piel con sombreado
+      const mat = grande?.material?.isMeshStandardMaterial || grande?.material?.isMeshLambertMaterial || grande?.material?.isMeshPhongMaterial ? grande.material.clone() : new THREE.MeshBasicMaterial();
+      mat.map = null; mat.normalMap = null; mat.vertexColors = false; mat.skinning = undefined;
+      Object.assign(mat, { polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, side: THREE.FrontSide });
       mat.color.setRGB(col[0] / 255, col[1] / 255, col[2] / 255, THREE.SRGBColorSpace);
+      o.col = col.map(Math.round);
       // el párpado: un disco algo más grande que el ojo que baja desde arriba
       const lid = new THREE.Mesh(disco, mat); lid.matrixAutoUpdate = false;
-      o.malla = poner(lid); o.rx *= 0.97; o.ry *= 1.0;
+      o.malla = poner(lid); o.rx *= 1.06; o.ry *= 1.08;
+      // la línea de la pestaña: un trazo oscuro en el borde de abajo del párpado, para que se lea como párpado y no como un parche
+      const linea = new THREE.Mesh(disco, matBasico(new THREE.Color().setRGB(col[0] / 255 * 0.4, col[1] / 255 * 0.4, col[2] / 255 * 0.4, THREE.SRGBColorSpace)));
+      o.linea = poner(linea); linea.renderOrder = 3; linea.material.polygonOffsetFactor = -6; linea.material.polygonOffsetUnits = -6;
     } else {
       const ojo = new THREE.Mesh(disco, matBasico(0x16161d)); ojo.matrixAutoUpdate = false;
       const brillo = new THREE.Mesh(disco, matBasico(0xffffff)); brillo.position.set(0.3, 0.38, 0.02); brillo.scale.set(0.2, 0.2, 1); ojo.add(brillo); brillo.userData.esContorno = true;
@@ -196,7 +210,9 @@ export function montarCaraExtra({ THREE, raiz, huesos, mallas }) {
   const yaTrae = mallas.some((m) => m.name === 'Human_Mesh'); // Humano low poly: ojos y cejas modelados en la malla (fijos)
   const conCejasHueso = huesos.some((h) => /^eyebrow/i.test(h.nombre)) || false;
   if (!ojos.length && !yaTrae) {
-    const yO = y0 + H * 0.56, dx = W * 0.2, r = W * 0.07;
+    // la Calavera trae las cuencas a los lados de la cara (hundidas): ahí van los ojos; en el resto, unos ojos de dibujo normales
+    const cuencas = grande?.name === 'Skull';
+    const yO = y0 + H * (cuencas ? 0.57 : 0.56), dx = W * (cuencas ? 0.355 : 0.2), r = W * (cuencas ? 0.075 : 0.07);
     for (const [lado, sx] of [['I', cx + dx], ['D', cx - dx]]) { const o = hacerOjo({ x: sx, y: yO, rx: r, ry: r * 1.25 }, false, lado); if (o) ojos.push(o); }
   }
 
@@ -281,7 +297,7 @@ export function montarCaraExtra({ THREE, raiz, huesos, mallas }) {
 
   const rig = {
     formas: FORMAS.filter((f) => ['bocaAbierta', 'sonrisa', 'bocaTriste', 'labiosO', 'cejasArriba', 'cejasEnojo', 'cejasTristes', 'entrecerrar'].includes(f)),
-    grupo, ojos: ojos.length, depurar: { ojos: ojos.map((o) => ({ l: o.lado, rx: +o.rx.toFixed(1), ry: +o.ry.toFixed(1), p: o.pintado })), conocido: !!conocido }, vias: [
+    grupo, ojos: ojos.length, depurar: { ojos: ojos.map((o) => ({ l: o.lado, rx: +o.rx.toFixed(1), ry: +o.ry.toFixed(1), p: o.pintado, col: o.col })), conocido: !!conocido }, vias: [
       ojos.some((o) => o.pintado) ? 'ojos pintados: párpado' : 'ojos dibujados',
       boc.length ? 'hueso de la boca' : boca ? 'boca dibujada' : null,
       cejI.length || cejD.length ? 'huesos de las cejas' : ojosEnCejas ? 'sin cejas (los huesos de las cejas llevan los ojos)' : cejas.length ? 'cejas dibujadas' : null].filter(Boolean),
@@ -299,8 +315,9 @@ export function montarCaraExtra({ THREE, raiz, huesos, mallas }) {
       for (const o of ojos) {
         const c = Math.min(1, Math.max(parp, o.lado === 'I' ? cI : o.lado === 'D' ? cD : 0));
         if (o.pintado) { // el párpado baja desde arriba del ojo
-          o.malla.visible = c > 0.03;
+          o.malla.visible = o.linea.visible = c > 0.03;
           colocar(o.malla, o.local, e, o.rx, Math.max(0.001, o.ry * c), 0, o.ry * (1 - c));
+          colocar(o.linea, o.local, e, o.rx * 0.9, o.ry * 0.07, 0, o.ry * (1 - 2 * c) + o.ry * 0.08);
         } else { // el ojo se aplasta
           colocar(o.malla, o.local, e, o.rx, o.ry * Math.max(0.1, 1 - c * 0.92));
         }
