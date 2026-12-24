@@ -1748,12 +1748,13 @@ const MODOS_CAPTURA = {
 // (herramienta de ajuste automático) los cambia con window.__par para encontrar los que dan menos error.
 const PAR_BASE = {
   radioK: 1, pesoVis0: 0.15, sigmaCuerpo: 0.55, sigmaFino: 1.1, rapidoFactor: 0.5, rapidoUmbral: 12,
-  manoTorsion: 75, manoGanancia: 0.85, dedoTorsion: 25, saltoMano: 70, umbralVis: 0.25,
+  manoTorsion: 75, manoGanancia: 0.85, dedoTorsion: 25, dedoGanancia: 1, dedoRelajado: 1, antiLatigazo: 1, saltoMano: 70, umbralVis: 0.25,
   pelvisParte: 0.4, atrasFactor: 0.5, flexDead: 0.85, flexPercentil: 0.8, profGain: 1, profUmbral: 0.97, cabezaBase: 0.2,
 };
 const parametros = () => ({ ...PAR_BASE, ...(window.__par || {}) });
 // límite de la línea de tiempo (fotogramas): 60 s a 30 fps. Un solo sitio para cambiarlo.
 const MAX_FOT = 1800;
+import { antiLatigazo } from './filtros.js';
 let cancelarCaptura = false, ultimaCaptura = null, capturasExtra = [];
 // origen: 'archivo' (elegir de la galería), 'camara' (grabar ahora) o un File ya recibido con «Compartir»
 let videoRecibido = null;
@@ -2375,6 +2376,7 @@ async function capturarDeVideo(archivo, modo, sinRecorte = false) {
         if (!personas) return;
         carga.hidden = false;
       }
+      else if (ps.personas.length === 1) personas = [ps.personas[0].centro]; // una sola candidata firme: se sigue a esa y no a una pared
       voz = !!tramo.voz;
       const seg = Math.min(tramo.fin ?? Infinity, 1e9) - (tramo.inicio || 0);
       const ops = { ...opc(''), ...tramo, maxSeg: Math.min(60, maxF / P.fps), personas, persona: personas?.length === 1 ? personas[0] : null };
@@ -2633,7 +2635,9 @@ function aplicarCaptura(datos, modo, opciones = {}) {
   rigEnCaptura = true; // v2: el Foot IK no corre dentro de aplicarPose durante la captura (ver abajo)
   const par = parametros();
   const radio = Math.max(1, Math.round(P.fps / 16 * par.radioK));
-  const cs = suavizarCaptura(datos.cuadros, radio, par);
+  const lat = par.antiLatigazo ? antiLatigazo(datos.cuadros, P.fps) : null; // 1–8 fotogramas con un hueso torcido que vuelve: se sustituyen
+  if (lat) datos.latigazos = lat.corregidos;
+  const cs = suavizarCaptura(lat ? lat.cuadros : datos.cuadros, radio, par);
   // La cámara casi nunca está a la altura justa: si mira desde arriba, todo el cuerpo sale inclinado.
   // Se mide con las piernas rectas (de la cadera al tobillo es casi vertical), no con la espalda: así no se
   // confunde «la cámara está inclinada» con «la persona se inclina» (correr, bailar agachada…)
@@ -2966,7 +2970,11 @@ function aplicarCaptura(datos, modo, opciones = {}) {
           const dir = m[i1].clone().sub(m[i0]).normalize();
           v.copy(e).applyQuaternion(qW);
           nuevo = qd.setFromUnitVectors(v, dir).multiply(qW);
-        } else if (ultimaLocal.has(h)) { h.obj.quaternion.copy(ultimaLocal.get(h)); h.obj.updateMatrixWorld(true); continue; }
+        } else if (ultimaLocal.has(h) && (perdida.get(L) || 0) <= P.fps) { h.obj.quaternion.copy(ultimaLocal.get(h)); h.obj.updateMatrixWorld(true); continue; }
+        else if (par.dedoRelajado) { // sin mano detectada (o perdida más de 1 s): dedos ligeramente curvados, no tiesos ni congelados
+          const mano = porRol('mano' + L), q = mano && giroDedo(mano, h, GRADOS_RELAJADA);
+          if (q) { h.obj.quaternion.copy(q); h.obj.updateMatrixWorld(true); ultimaLocal.delete(h); continue; }
+        }
       } else {
         let dir = null;
         if (SEG[h.rol]) {
@@ -3010,7 +3018,10 @@ function aplicarCaptura(datos, modo, opciones = {}) {
         }
         sospecha.set(h, 0);
       }
-      else if (infoDedo.has(h)) limitar(h, LIMITES.dedo);
+      else if (infoDedo.has(h)) {
+        limitar(h, LIMITES.dedo);
+        if (par.dedoGanancia !== 1) h.obj.quaternion.copy(h.resto.clone().slerp(h.obj.quaternion, par.dedoGanancia)); // rizo de dedos: multiplicador calibrado
+      }
       if (infoDedo.has(h) || h.rol.startsWith('mano') || /^pie[ID]$/.test(h.rol) || SEG[h.rol]) ultimaLocal.set(h, h.obj.quaternion.clone());
       if (h === cadera && modo.mover) {
         const ci = caderaImg(c), pie = pieImg(c), alto = altoPersona(c);
@@ -3466,7 +3477,7 @@ export async function compartirRapido() {
   if (ultimo && puedeCompartir()) { try { await compartir(ultimo); } catch { /* cancelado */ } }
 }
 
-export const pruebas3D = { capturar: (archivo) => capturarDeVideo(archivo, { ...MODOS_CAPTURA.sitio, espejo: false }), ponerBaile: async (id) => { f = 0; const texto = await (await fetch(`recursos/animaciones/${id}.bvh`)).text(); await importarAnimacion(new File([texto], id + '.bvh'), { clip: 0 }); }, medirCara: (n = 400, nr = 40) => {
+export const pruebas3D = { bvhDedos: async () => { const { crearBVH } = await import('./bvh.js'); const r = crearBVH({ huesos: huesos.filter((h) => h.id !== '__modelo'), pose: aplicarPose, reposo, fotogramas: 2, fps: P.fps, escala: 100 }); const n = (r.texto.match(/^\s*(JOINT|ROOT) .*$/gm) || []).map((l) => l.trim().split(' ')[1]); return { total: n.length, dedos: n.filter((x) => /thumb|index|middle|ring|pinky|pulgar|indice|medio|anular|menique/i.test(x)).length }; }, capturar: (archivo) => capturarDeVideo(archivo, { ...MODOS_CAPTURA.sitio, espejo: false }), ponerBaile: async (id) => { f = 0; const texto = await (await fetch(`recursos/animaciones/${id}.bvh`)).text(); await importarAnimacion(new File([texto], id + '.bvh'), { clip: 0 }); }, medirCara: (n = 400, nr = 40) => {
     const c = caraExtra; if (!c) return null;
     const antes = P.gestos; P.gestos = { bocaAbierta: [{ f: 0, v: 0.5 }], entrecerrar: [{ f: 0, v: 0.3 }], sonrisa: [{ f: 0, v: 0.4 }], cejasArriba: [{ f: 0, v: 0.5 }] };
     const t = (fn, k) => { fn(); const a = performance.now(); for (let i = 0; i < k; i++) fn(); return (performance.now() - a) / k; };
@@ -4047,6 +4058,23 @@ function deslizadorGiro(eje, cont) {
   cont.appendChild(l);
 }
 
+// giro local de un dedo para curvarlo «g» grados desde su reposo (la palma mira hacia el cuerpo); null si no se puede calcular
+function giroDedo(m, d, g, senalar = false) {
+  const pm = m.obj.getWorldPosition(new THREE.Vector3()), pd = d.obj.getWorldPosition(new THREE.Vector3());
+  const hijo = d.obj.children.find((c) => porObjeto.has(c));
+  const dir = (hijo ? hijo.getWorldPosition(new THREE.Vector3()).sub(pd) : pd.clone().sub(d.obj.parent.getWorldPosition(new THREE.Vector3()))).normalize();
+  const centro = raiz.getWorldPosition(new THREE.Vector3());
+  const palma = new THREE.Vector3(centro.x - pm.x, 0, 0).normalize();
+  if (!palma.lengthSq()) palma.set(0, 0, 1);
+  const eje = dir.clone().cross(palma).normalize();
+  if (!eje.lengthSq()) return null;
+  const n = d.nombre.toLowerCase();
+  const indice = /index|indice|índice/.test(n), pulgar = /thumb|pulgar/.test(n);
+  let ang = g * (pulgar ? 0.45 : 1);
+  if (senalar && indice) ang = 0;
+  return desdeDeltaMundo(d, new THREE.Quaternion().setFromAxisAngle(eje, ang * RAD));
+}
+const GRADOS_RELAJADA = 22;
 // ---- manos: cierra o abre los dedos que cuelgan de la mano (si el modelo los tiene)
 function poseMano(tipo, lado) {
   aplicarPose(f);
@@ -4055,25 +4083,11 @@ function poseMano(tipo, lado) {
   for (const m of manos) m.obj.traverse((o) => { if (o !== m.obj && porObjeto.has(o)) dedos.push([m, porObjeto.get(o)]); });
   if (!dedos.length) { avisar('Este modelo no tiene huesos de dedos. Prueba con el robot o los personajes de la biblioteca.', 4000); return; }
   apuntar();
-  const grados = { abierta: 0, relajada: 22, puno: 80, senalar: 80 }[tipo];
+  const grados = { abierta: 0, relajada: GRADOS_RELAJADA, puno: 80, senalar: 80 }[tipo];
   for (const [m, d] of dedos) {
-    const pm = m.obj.getWorldPosition(new THREE.Vector3());
-    const pd = d.obj.getWorldPosition(new THREE.Vector3());
-    const hijo = d.obj.children.find((c) => porObjeto.has(c));
-    const dir = (hijo ? hijo.getWorldPosition(new THREE.Vector3()).sub(pd) : pd.clone().sub(d.obj.parent.getWorldPosition(new THREE.Vector3()))).normalize();
-    const centro = raiz.getWorldPosition(new THREE.Vector3());
-    const palma = new THREE.Vector3(centro.x - pm.x, 0, 0).normalize(); // la palma mira hacia el cuerpo
-    if (!palma.lengthSq()) palma.set(0, 0, 1);
-    const eje = dir.clone().cross(palma).normalize();
-    const n = d.nombre.toLowerCase();
-    const indice = /index|indice|índice/.test(n), pulgar = /thumb|pulgar/.test(n);
-    let g = grados * (pulgar ? 0.45 : 1);
-    if (tipo === 'senalar' && indice) g = 0;
-    if (!eje.lengthSq()) continue;
-    const Wd = d.obj.getWorldQuaternion(new THREE.Quaternion());
-    const R = new THREE.Quaternion().setFromAxisAngle(eje, g * RAD);
-    d.obj.quaternion.copy(desdeDeltaMundo(d, R)); // desde el reposo del dedo
-    void Wd;
+    const q = giroDedo(m, d, grados, tipo === 'senalar');
+    if (!q) continue;
+    d.obj.quaternion.copy(q); // desde el reposo del dedo
     ponerClave(d, f);
   }
   todo(); programarGuardado();

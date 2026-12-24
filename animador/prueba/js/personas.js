@@ -6,6 +6,31 @@
 // Cada pista guarda su último esqueleto, su velocidad y su color medio.
 
 export const MAX_PERSONAS = 3;
+
+// ¿es una persona de verdad y no una pared, el suelo o un trozo de cuerpo? Se miran proporciones y qué se ve.
+// «estricto»: para ofrecer candidatas (cuerpo casi entero, dentro de la imagen); no estricto: para seguir a alguien ya elegido
+// (acepta poses raras, invertidas o con medio cuerpo fuera).
+export function plausible(lm, asp, estricto = true) {
+  const v = (i) => lm[i].v ?? 1, dentro = (i) => lm[i].x > -0.02 && lm[i].x < 1.02 && lm[i].y > -0.02 && lm[i].y < 1.02;
+  const vm = lm.reduce((a, p) => a + (p.v ?? 1), 0) / lm.length;
+  const tors = TORSO.every((i) => v(i) >= (estricto ? 0.5 : 0.25));
+  if (!tors || vm < (estricto ? 0.4 : 0.25)) return false;
+  if (estricto && !TORSO.every(dentro)) return false;
+  const m = (a, b) => ({ x: (lm[a].x + lm[b].x) / 2, y: (lm[a].y + lm[b].y) / 2 });
+  const h = m(11, 12), c = m(23, 24), Lt = Math.hypot((h.x - c.x) * asp, h.y - c.y);
+  if (Lt < 0.03) return false; // un «torso» de unos pocos píxeles es ruido
+  const Ws = Math.hypot((lm[11].x - lm[12].x) * asp, lm[11].y - lm[12].y);
+  if (Ws / Lt > 2.2) return false; // hombros mucho más anchos que el tronco largo: no es un cuerpo
+  const vis = lm.filter((p) => (p.v ?? 1) > 0.4);
+  if (vis.length < 8) return false;
+  const xs = vis.map((p) => p.x), ys = vis.map((p) => p.y);
+  const alto = Math.max(...ys) - Math.min(...ys), ancho = (Math.max(...xs) - Math.min(...xs)) * asp;
+  if (estricto) {
+    if (alto < 0.16 || alto < 1.8 * Lt) return false; // demasiado pequeña o sin piernas: no sirve para elegir
+    if (ancho > 1.6 * alto) return false; // más ancho que alto: suelo, pared o un cuerpo mal encajado
+  }
+  return true;
+}
 const TORSO = [11, 12, 23, 24];
 
 export const centroCaderas = (lm) => ({ x: (lm[23].x + lm[24].x) / 2, y: (lm[23].y + lm[24].y) / 2 });
@@ -35,7 +60,7 @@ export function coste(c, p, asp) {
   if (p.perdidos >= 3) { // lleva rato sin verse: la pose ya no sirve de referencia; se busca por lugar (cada vez más amplio) y color
     const q = centroCaderas(c.lm), o = centroCaderas(p.ultimo);
     const d = Math.hypot((q.x - o.x) * asp, q.y - o.y);
-    return d / (p.torso * 1.2 * (1 + 0.35 * Math.min(p.perdidos, 12))) + 1.2 * col;
+    return d / (p.torso * 1.2 * (1 + 0.15 * Math.min(p.perdidos, 8))) + 2.5 * col;
   }
   const dx = p.vel.x, dy = p.vel.y;
   let s = 0, w = 0;
@@ -69,8 +94,20 @@ export function asignar(costes, maxCoste = MAX_COSTE) {
   return mejor;
 }
 
+// Si dos pistas perdidas reaparecen y cambiar quién es quién apenas cambia el coste, no se sabe cuál es cuál:
+// se deja a las dos sin asignar (se esperan más fotogramas, hasta que el color o el lugar lo aclaren).
+export function sinAmbiguedad(reparto, costes, pistas, margen = 1.25) {
+  const r = reparto.slice();
+  for (let i = 0; i < r.length; i++) for (let j = i + 1; j < r.length; j++) {
+    if (r[i] < 0 || r[j] < 0 || pistas[i].perdidos < 3 || pistas[j].perdidos < 3) continue;
+    const a = costes[i][r[i]] + costes[j][r[j]], b = costes[i][r[j]] + costes[j][r[i]];
+    if (b < a * margen) { r[i] = -1; r[j] = -1; }
+  }
+  return r;
+}
+
 // actualiza la pista con el candidato elegido (o con nada: no se vio)
-export function actualizar(p, c, asp, suave = 0.5) {
+export function actualizar(p, c, asp, suave = 0.5, aislado = true) {
   if (!c) {
     p.perdidos++; p.vel = { x: p.vel.x * 0.7, y: p.vel.y * 0.7 };
     return;
@@ -82,7 +119,7 @@ export function actualizar(p, c, asp, suave = 0.5) {
   }
   p.ultimo = c.lm; p.perdidos = 0; p.vistos++;
   p.torso = p.torso * 0.8 + largoTronco(c.lm, asp) * 0.2;
-  if (c.color) p.color = p.color ? p.color.map((v, i) => v * 0.9 + c.color[i] * 0.1) : c.color.slice();
+  if (c.color && aislado) p.color = p.color ? p.color.map((v, i) => v * 0.9 + c.color[i] * 0.1) : c.color.slice();
 }
 
 // quita los candidatos repetidos (el mismo cuerpo visto por la imagen entera y por un recorte)

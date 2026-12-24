@@ -4,7 +4,7 @@
 // intenta enviar). Devuelve, por cada fotograma, 33 puntos del cuerpo en metros (origen entre las caderas),
 // su posición en la imagen y, si se ven, los 21 puntos de cada mano.
 
-import { nuevaPista, coste, asignar, actualizar, sinRepetidos, colorTorso, centroCaderas as centroC, cajaDe as cajaC, MAX_PERSONAS } from './personas.js';
+import { plausible, sinAmbiguedad, nuevaPista, coste, asignar, actualizar, sinRepetidos, colorTorso, centroCaderas as centroC, cajaDe as cajaC, MAX_PERSONAS } from './personas.js';
 
 let detector = null, detectorVarias = null, detectorManos = null, detectorCara = null, ultimoTs = 0;
 // detector de cuerpo para recortes (una persona por recorte, sin memoria entre fotogramas): solo se crea con varias personas
@@ -111,22 +111,31 @@ function buscarMano(video, img, muneca, indice, menique, det) {
   const W = video.videoWidth, H = video.videoHeight;
   const w = { x: img[muneca].x * W, y: img[muneca].y * H };
   const m = { x: (img[indice].x + img[menique].x) / 2 * W, y: (img[indice].y + img[menique].y) / 2 * H };
-  const largo = Math.hypot(m.x - w.x, m.y - w.y);
-  const lado = Math.max(56, largo * 4.2);
-  const cx = w.x + (m.x - w.x) * 0.6, cy = w.y + (m.y - w.y) * 0.6;
-  const sx = cx - lado / 2, sy = cy - lado / 2;
+  const codo = { x: img[muneca - 2].x * W, y: img[muneca - 2].y * H };
+  const largo = Math.hypot(m.x - w.x, m.y - w.y), ante = Math.hypot(codo.x - w.x, codo.y - w.y);
+  // la mano mide ~1/4 del antebrazo en largo de palma: si los puntos de la mano del cuerpo fallan (pasa mucho), el antebrazo manda
+  const ladoBase = Math.max(0.09 * H, largo * 4.2, ante * 1.1);
   lienzoMano ||= Object.assign(document.createElement('canvas'), { width: LIENZO, height: LIENZO });
   const ctx = lienzoMano.getContext('2d', { willReadFrequently: true });
-  ctx.fillStyle = '#808080'; ctx.fillRect(0, 0, LIENZO, LIENZO);
-  ctx.drawImage(video, sx, sy, lado, lado, 0, 0, LIENZO, LIENZO);
-  ultimoTs += 1;
-  const r = det.detectForVideo(lienzoMano, ultimoTs);
-  if (!r.landmarks?.length) return null;
-  // la muñeca encontrada tiene que estar cerca de la que dice el cuerpo (si no, es la otra mano)
-  const p0 = r.landmarks[0][0];
-  const esperado = { x: (w.x - sx) / lado, y: (w.y - sy) / lado };
-  if (Math.hypot(p0.x - esperado.x, p0.y - esperado.y) > 0.3) return null;
-  return r.worldLandmarks[0].map((p) => ({ x: p.x, y: p.y, z: p.z }));
+  // la palma queda entre la muñeca y los nudillos; con el antebrazo se corrige hacia donde apunta
+  const dx = (m.x - w.x), dy = (m.y - w.y), fx = w.x - codo.x, fy = w.y - codo.y, fn = Math.max(1, Math.hypot(fx, fy));
+  const intentos = [
+    { lado: ladoBase, cx: w.x + dx * 0.6, cy: w.y + dy * 0.6 },
+    { lado: ladoBase * 1.7, cx: w.x + fx / fn * ladoBase * 0.3, cy: w.y + fy / fn * ladoBase * 0.3 }, // segundo intento: más amplio y hacia donde apunta el antebrazo
+  ];
+  for (const it of intentos) {
+    const sx = it.cx - it.lado / 2, sy = it.cy - it.lado / 2;
+    ctx.fillStyle = '#808080'; ctx.fillRect(0, 0, LIENZO, LIENZO);
+    ctx.drawImage(video, sx, sy, it.lado, it.lado, 0, 0, LIENZO, LIENZO);
+    ultimoTs += 1;
+    const r = det.detectForVideo(lienzoMano, ultimoTs);
+    if (!r.landmarks?.length) continue;
+    // la muñeca encontrada tiene que estar cerca de la que dice el cuerpo (si no, es la otra mano)
+    const p0 = r.landmarks[0][0], esperado = { x: (w.x - sx) / it.lado, y: (w.y - sy) / it.lado };
+    if (Math.hypot(p0.x - esperado.x, p0.y - esperado.y) > 0.3) continue;
+    return r.worldLandmarks[0].map((p) => ({ x: p.x, y: p.y, z: p.z }));
+  }
+  return null;
 }
 
 function esperar(el, ev) {
@@ -184,30 +193,48 @@ export async function personasEn(archivo, inicio = 0, fin = Infinity, { maxPerso
     await duracionReal(video);
     const a = Math.max(0, inicio), b = Math.min(video.duration, fin) - 0.05;
     const W = video.videoWidth, H = video.videoHeight, asp = W / H;
-    // los primeros segundos primero (es donde se toca a quién copiar); si no, el resto del tramo
+    // 14 momentos: los primeros segundos (donde se toca a quién copiar) y el resto del tramo
     const tiempos = [];
     for (let k = 0; k < 10; k++) tiempos.push(a + Math.min(b - a, k * 0.3));
     for (let k = 0; k < 4; k++) tiempos.push(a + (b - a) * (0.25 + 0.2 * k));
-    let mejor = null;
+    const momentos = [];
     for (const [i, t] of tiempos.entries()) {
       video.currentTime = t; await esperar(video, 'seeked');
       ultimoTs = Math.max(ultimoTs + 1000, Math.round(performance.now())); // salto de tiempo: el detector vuelve a buscar
-      let cands = aCandidatos(detectorVarias.detectForVideo(video, ultimoTs));
+      let cands = aCandidatos(detectorVarias.detectForVideo(video, ultimoTs)).filter((c) => plausible(c.lm, asp));
       if (cands.length < maxPersonas && i < 6) { // recortes: a más resolución se ven las pequeñas
         await crearDetectorRecorte();
-        for (const fx of [0.12, 0.27, 0.42, 0.58, 0.73, 0.88]) cands = cands.concat(detectarRecorte(video, W * fx, H * 0.5, Math.min(H, W * 0.3)));
-        cands = sinRepetidos(cands, asp);
+        for (const fx of [0.12, 0.27, 0.42, 0.58, 0.73, 0.88]) cands = cands.concat(detectarRecorte(video, W * fx, H * 0.5, Math.min(H, W * 0.3)).filter((c) => plausible(c.lm, asp)));
       }
-      if (!mejor || cands.length > mejor.n) {
-        const lienzo = document.createElement('canvas'), e = 360 / H;
-        lienzo.width = Math.round(W * e); lienzo.height = 360;
-        lienzo.getContext('2d').drawImage(video, 0, 0, lienzo.width, lienzo.height);
-        mejor = { n: cands.length, t, imagen: lienzo.toDataURL('image/jpeg', 0.8), aspecto: asp, personas: cands.map((c) => ({ caja: cajaC(c.lm), centro: centroC(c.lm) })) };
-      }
-      if (mejor.n >= maxPersonas && i >= 1) break;
+      cands = sinRepetidos(cands, asp);
+      const lienzo = document.createElement('canvas'), e = 360 / H;
+      lienzo.width = Math.round(W * e); lienzo.height = 360;
+      lienzo.getContext('2d').drawImage(video, 0, 0, lienzo.width, lienzo.height);
+      momentos.push({ t, cands, lienzo });
     }
+    // Una persona de verdad sale en muchos momentos; una pared o un reflejo, en uno o dos. Se agrupan las candidatas por lugar
+    // y solo cuentan los grupos que aparecen en al menos el 35 % de los momentos.
+    const grupos = [];
+    momentos.forEach((m, mi) => m.cands.forEach((c) => {
+      const q = centroC(c.lm), Lt = Math.max(0.05, Math.hypot((c.lm[11].x + c.lm[12].x - c.lm[23].x - c.lm[24].x) / 2 * asp, (c.lm[11].y + c.lm[12].y - c.lm[23].y - c.lm[24].y) / 2));
+      const g = grupos.find((g) => Math.hypot((q.x - g.x) * asp, q.y - g.y) < Math.max(g.Lt, Lt) * 1.1);
+      if (g) { g.ms.add(mi); g.x = (g.x * g.n + q.x) / (g.n + 1); g.y = (g.y * g.n + q.y) / (g.n + 1); g.n++; }
+      else grupos.push({ x: q.x, y: q.y, Lt, n: 1, ms: new Set([mi]) });
+    }));
+    const minimo = Math.max(2, Math.ceil(momentos.length * 0.35));
+    const firmes = grupos.filter((g) => g.ms.size >= minimo).sort((p, q) => q.ms.size - p.ms.size).slice(0, 6);
+    // el momento en que se ven más grupos firmes (a igualdad, el de mejor visibilidad media)
+    let mejor = null;
+    for (const m of momentos) {
+      const dentro = m.cands.filter((c) => { const q = centroC(c.lm); return firmes.some((g) => Math.hypot((q.x - g.x) * asp, q.y - g.y) < g.Lt * 1.5); });
+      const vis = dentro.reduce((s, c) => s + c.lm.reduce((a, p) => a + p.v, 0) / 33, 0);
+      if (!mejor || dentro.length > mejor.n || (dentro.length === mejor.n && vis > mejor.vis)) mejor = { n: dentro.length, vis, m, dentro };
+    }
+    const m = mejor?.m || momentos[0];
+    const personas = (mejor?.dentro || []).map((c) => ({ caja: cajaC(c.lm), centro: centroC(c.lm) }));
+    const info = { firmes: firmes.length, grupos: grupos.length, momentos: momentos.length };
+    const r = { imagen: m.lienzo.toDataURL('image/jpeg', 0.8), aspecto: asp, t: m.t, personas, info };
     liberarRecortes();
-    const { n, ...r } = mejor;
     return r;
   } finally { URL.revokeObjectURL(url); video.removeAttribute('src'); video.load(); }
 }
@@ -241,9 +268,14 @@ export async function analizarVideo(archivo, { fps = 24, maxSeg = 12, progreso, 
     const tiempos = { buscar: 0, cuerpo: 0, manos: 0, cara: 0, recortes: 0 };
     const t0Analisis = performance.now();
     let t = performance.now();
+    const armar = () => {
+      const base = { tiempos, fps, aspecto: asp, recortado: Math.min(video.duration, fin) - desde > maxSeg + 0.05, estado: { seguir, pistas: pistas?.map((p) => ({ ...p })) } };
+      const extrasDatos = extras.map((cs, i) => ({ ...base, cuadros: cs, detectados: detectadosPista[i + 1], estado: null }));
+      return { ...base, cuadros, detectados: semillas ? detectadosPista[0] : detectados, ...(extrasDatos.length ? { extras: extrasDatos } : {}) };
+    };
     const marca = (k) => { const a = performance.now(); tiempos[k] += a - t; t = a; };
     for (let k = 0; k < n; k++) {
-      if (cancelado?.()) throw new Error('cancelado');
+      if (cancelado?.()) { const e = new Error('cancelado'); if (cuadros.length) e.parcial = armar(); throw e; } // lo hecho hasta aquí no se pierde
       const tv = Math.min(video.duration - 0.001, desde + (k + 0.5) / fps); // a mitad del fotograma: en el borde algunos navegadores dan el anterior
       t = performance.now();
       if (Math.abs(video.currentTime - tv) > 1e-4) { video.currentTime = tv; await esperar(video, 'seeked'); }
@@ -265,12 +297,16 @@ export async function analizarVideo(archivo, { fps = 24, maxSeg = 12, progreso, 
           cands = cands.concat(detectarRecorte(video, cx, cy - alto * 0.1, lado));
         }
         colorear(video, cands);
-        const reparto = (cands = sinRepetidos(cands, asp), asignar(pistas.map((p) => cands.map((c) => coste(c, p, asp)))));
+        cands = sinRepetidos(cands.filter((c) => plausible(c.lm, asp, false)), asp);
+        const costes = pistas.map((p) => cands.map((c) => coste(c, p, asp)));
+        const reparto = sinAmbiguedad(asignar(costes), costes, pistas);
         marca('recortes');
         if (typeof window !== 'undefined' && window.__depurarPersonas) (window.__dp ||= []).push({ k, cands: cands.map((c) => { const q = centroC(c.lm); return [+q.x.toFixed(3), +q.y.toFixed(3), !!c.deRecorte]; }), reparto, pistas: pistas.map((p) => p.ultimo ? (({ x, y }) => [+x.toFixed(3), +y.toFixed(3)])(centroC(p.ultimo)) : p.seed && [p.seed.x, p.seed.y]), costes: pistas.map((p) => cands.map((c) => +coste(c, p, asp).toFixed(2))) });
         for (const [i, p] of pistas.entries()) {
           const c = cands[reparto[i]];
-          actualizar(p, c || null, asp);
+          // el color solo se aprende cuando la persona está sola (con otra pegada se mezclarían las dos)
+          const solo = !c || !cands.some((o) => o !== c && (() => { const a = centroC(o.lm), b = centroC(c.lm); return Math.hypot((a.x - b.x) * asp, a.y - b.y) < p.torso * 1.3; })());
+          actualizar(p, c || null, asp, 0.5, solo);
           const lista = i === 0 ? cuadros : extras[i - 1];
           if (!c) { lista.push(null); continue; }
           detectadosPista[i]++;
@@ -301,8 +337,8 @@ export async function analizarVideo(archivo, { fps = 24, maxSeg = 12, progreso, 
         seguir = centroCaderas(lm);
         // las manos solo en fotogramas alternos (a 20 fps o más): se rellenan con los vecinos al suavizar.
         // Y solo si la muñeca está dentro de la imagen y se ve
-        const tocaMano = !!detectorManos && (fps < 20 || k % 2 === 0);
-        const ver = (i) => tocaMano && (lm[i].visibility ?? 1) > 0.3 && lm[i].x > -0.02 && lm[i].x < 1.02 && lm[i].y > -0.02 && lm[i].y < 1.02;
+        const tocaMano = !!detectorManos; // en todos los fotogramas (con una sola persona sobra tiempo; antes solo en los pares)
+        const ver = (i) => tocaMano && (lm[i].visibility ?? 1) > 0.2 && lm[i].x > -0.02 && lm[i].x < 1.02 && lm[i].y > -0.02 && lm[i].y < 1.02;
         cuadros.push({
           mundo: r.worldLandmarks[ip].map((p) => ({ x: p.x, y: p.y, z: p.z, v: p.visibility ?? 1 })),
           img: lm.map((p) => ({ x: p.x, y: p.y })),
@@ -321,9 +357,7 @@ export async function analizarVideo(archivo, { fps = 24, maxSeg = 12, progreso, 
       progreso?.((k + 1) / n, `Analizando el vídeo… ${k + 1}/${n}${resto}`);
     }
     console.info('captura: tiempos (s)', Object.fromEntries(Object.entries(tiempos).map(([k, v]) => [k, +(v / 1000).toFixed(1)])));
-    const base = { tiempos, fps, aspecto: asp, recortado: Math.min(video.duration, fin) - desde > maxSeg + 0.05, estado: { seguir, pistas: pistas?.map((p) => ({ ...p })) } };
-    const extrasDatos = extras.map((cs, i) => ({ ...base, cuadros: cs, detectados: detectadosPista[i + 1], estado: null }));
-    return { ...base, cuadros, detectados: semillas ? detectadosPista[0] : detectados, ...(extrasDatos.length ? { extras: extrasDatos } : {}) };
+    return armar();
   } finally {
     URL.revokeObjectURL(url);
     video.removeAttribute('src'); video.load();
@@ -347,17 +381,37 @@ export async function analizarPorTramos(archivo, opciones = {}) {
   const nT = Math.ceil(total / porTramo);
   const clave = guardado.claveDe(archivo, { fps, desde: +desde.toFixed(3), total, personas: personas || persona, cara: !!opciones.cara });
   await guardado.purgarViejos();
-  let estado = null, hechos = 0;
+  let estado = null;
   const partes = [];
+  const SOLAPE = 4; // fotogramas de «calentamiento» antes de cada tramo (salvo el primero): el detector y las manos ya vienen enganchados al cruzar la frontera
+  const cortar = (d, n) => { // quita los n primeros fotogramas (el calentamiento)
+    if (!n) return d;
+    const c = { ...d, cuadros: d.cuadros.slice(n), detectados: d.cuadros.slice(n).filter(Boolean).length };
+    if (d.extras) c.extras = d.extras.map((x) => ({ ...x, cuadros: x.cuadros.slice(n), detectados: x.cuadros.slice(n).filter(Boolean).length }));
+    return c;
+  };
   try {
     for (let i = 0; i < nT; i++) {
-      if (cancelado?.()) throw Object.assign(new Error('cancelado'), { tramosHechos: i, tramosTotal: nT });
+      if (cancelado?.()) throw Object.assign(new Error('cancelado'), { tramosHechos: partes.length, tramosTotal: nT, parcial: unirTramos(partes) });
       const nFot = Math.min(porTramo, total - i * porTramo);
+      const calent = i > 0 && estado ? SOLAPE : 0;
       let datos = await guardado.leerTramo(clave, i);
-      if (datos) { progreso?.((i + 1) / nT, `Tramo ${i + 1} de ${nT} ya analizado antes`); hechos++; }
+      const analizar = (primero, cuantos, est, warm) => analizarVideo(archivo, { ...opciones, inicio: desde + (i * porTramo + primero - warm) / fps, nFot: cuantos + warm, estado: est, mantenerRecortes: true, persona: est?.seguir ?? persona,
+        progreso: (vv, txt) => progreso?.((i + (primero + vv * cuantos) / nFot) / nT, nT > 1 ? `Parte ${i + 1} de ${nT} · ${txt}` : txt), cancelado }).then((d) => cortar(d, warm));
+      if (datos && !datos.parcial) { progreso?.((i + 1) / nT, `Parte ${i + 1} de ${nT} ya analizada antes`); }
       else {
-        datos = await analizarVideo(archivo, { ...opciones, inicio: desde + i * porTramo / fps, nFot, estado, mantenerRecortes: true, persona: estado?.seguir ?? persona,
-          progreso: (vv, txt) => progreso?.((i + vv) / nT, nT > 1 ? `Parte ${i + 1} de ${nT} · ${txt}` : txt), cancelado });
+        let previo = datos?.parcial ? datos : null; // quedó a medias: se sigue desde donde paró
+        const ya = previo ? previo.cuadros.length : 0;
+        try {
+          const nuevo = await analizar(ya, nFot - ya, previo ? previo.estado : estado, ya ? 0 : calent);
+          datos = previo ? unirTramos([previo, nuevo]) : nuevo;
+        } catch (e) {
+          if (e?.message === 'cancelado' && e.parcial) { // se guarda lo hecho de esta parte
+            const par = e.parcial.cuadros.length ? cortar(e.parcial, 0) : null;
+            if (par) { const dd = previo ? unirTramos([previo, par]) : par; await guardado.guardarTramo(clave, i, { ...dd, parcial: true }); partes.push(dd); }
+          }
+          throw e;
+        }
         await guardado.guardarTramo(clave, i, datos);
       }
       estado = datos.estado;
@@ -372,7 +426,7 @@ export async function analizarPorTramos(archivo, opciones = {}) {
 function unirTramos(partes) {
   if (!partes.length) return null;
   const un = (f) => partes.flatMap(f);
-  const base = { ...partes[0], cuadros: un((d) => d.cuadros), detectados: partes.reduce((s, d) => s + d.detectados, 0), estado: partes.at(-1).estado,
+  const base = { ...partes[0], parcial: undefined, cuadros: un((d) => d.cuadros), detectados: partes.reduce((s, d) => s + d.detectados, 0), estado: partes.at(-1).estado,
     tiempos: Object.fromEntries(Object.keys(partes[0].tiempos).map((k) => [k, partes.reduce((s, d) => s + d.tiempos[k], 0)])) };
   const nx = partes[0].extras?.length || 0;
   if (nx) base.extras = Array.from({ length: nx }, (_, i) => ({ ...partes[0].extras[i], cuadros: un((d) => d.extras[i].cuadros), detectados: partes.reduce((s, d) => s + d.extras[i].detectados, 0) }));

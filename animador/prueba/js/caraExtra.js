@@ -183,7 +183,7 @@ export function montarCaraExtra({ THREE, raiz, huesos, mallas }) {
       o.col = col.map(Math.round);
       // el párpado: un disco algo más grande que el ojo que baja desde arriba
       const lid = new THREE.Mesh(disco, mat); lid.matrixAutoUpdate = false;
-      o.malla = poner(lid); o.rx *= 1.06; o.ry *= 1.08;
+      o.malla = poner(lid); o.rx *= 1.0; o.ry *= 1.02;
       // la línea de la pestaña: un trazo oscuro en el borde de abajo del párpado, para que se lea como párpado y no como un parche
       const linea = new THREE.Mesh(disco, matBasico(new THREE.Color().setRGB(col[0] / 255 * 0.4, col[1] / 255 * 0.4, col[2] / 255 * 0.4, THREE.SRGBColorSpace)));
       o.linea = poner(linea); linea.renderOrder = 3; linea.material.polygonOffsetFactor = -6; linea.material.polygonOffsetUnits = -6;
@@ -317,7 +317,7 @@ export function montarCaraExtra({ THREE, raiz, huesos, mallas }) {
         if (o.pintado) { // el párpado baja desde arriba del ojo
           o.malla.visible = o.linea.visible = c > 0.03;
           colocar(o.malla, o.local, e, o.rx, Math.max(0.001, o.ry * c), 0, o.ry * (1 - c));
-          colocar(o.linea, o.local, e, o.rx * 0.9, o.ry * 0.07, 0, o.ry * (1 - 2 * c) + o.ry * 0.08);
+          colocar(o.linea, o.local, e, o.rx * 0.9, o.ry * 0.07, 0, o.ry * (1 - 2 * c) + o.ry * 0.22);
         } else { // el ojo se aplasta
           colocar(o.malla, o.local, e, o.rx, o.ry * Math.max(0.1, 1 - c * 0.92));
         }
