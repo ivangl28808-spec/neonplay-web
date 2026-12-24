@@ -4,7 +4,7 @@
 // intenta enviar). Devuelve, por cada fotograma, 33 puntos del cuerpo en metros (origen entre las caderas),
 // su posición en la imagen y, si se ven, los 21 puntos de cada mano.
 
-import { plausible, sinAmbiguedad, nuevaPista, coste, asignar, actualizar, sinRepetidos, colorTorso, centroCaderas as centroC, cajaDe as cajaC, MAX_PERSONAS } from './personas.js';
+import { plausible, nivelPlausible, sinAmbiguedad, nuevaPista, coste, asignar, actualizar, sinRepetidos, colorTorso, centroCaderas as centroC, cajaDe as cajaC, MAX_PERSONAS } from './personas.js';
 
 let detector = null, detectorVarias = null, detectorManos = null, detectorCara = null, ultimoTs = 0;
 // detector de cuerpo para recortes (una persona por recorte, sin memoria entre fotogramas): solo se crea con varias personas
@@ -201,10 +201,10 @@ export async function personasEn(archivo, inicio = 0, fin = Infinity, { maxPerso
     for (const [i, t] of tiempos.entries()) {
       video.currentTime = t; await esperar(video, 'seeked');
       ultimoTs = Math.max(ultimoTs + 1000, Math.round(performance.now())); // salto de tiempo: el detector vuelve a buscar
-      let cands = aCandidatos(detectorVarias.detectForVideo(video, ultimoTs)).filter((c) => plausible(c.lm, asp));
-      if (cands.length < maxPersonas && i < 6) { // recortes: a más resolución se ven las pequeñas
+      let cands = aCandidatos(detectorVarias.detectForVideo(video, ultimoTs)).map((c) => ({ ...c, nivel: nivelPlausible(c.lm, asp) })).filter((c) => c.nivel);
+      if (cands.filter((c) => c.nivel === 2).length < maxPersonas && i < 8) { // recortes: a más resolución se ven las pequeñas
         await crearDetectorRecorte();
-        for (const fx of [0.12, 0.27, 0.42, 0.58, 0.73, 0.88]) cands = cands.concat(detectarRecorte(video, W * fx, H * 0.5, Math.min(H, W * 0.3)).filter((c) => plausible(c.lm, asp)));
+        for (const fx of [0.12, 0.27, 0.42, 0.58, 0.73, 0.88]) cands = cands.concat(detectarRecorte(video, W * fx, H * 0.5, Math.min(H, W * 0.3)).map((c) => ({ ...c, nivel: nivelPlausible(c.lm, asp) })).filter((c) => c.nivel));
       }
       cands = sinRepetidos(cands, asp);
       const lienzo = document.createElement('canvas'), e = 360 / H;
@@ -218,15 +218,24 @@ export async function personasEn(archivo, inicio = 0, fin = Infinity, { maxPerso
     momentos.forEach((m, mi) => m.cands.forEach((c) => {
       const q = centroC(c.lm), Lt = Math.max(0.05, Math.hypot((c.lm[11].x + c.lm[12].x - c.lm[23].x - c.lm[24].x) / 2 * asp, (c.lm[11].y + c.lm[12].y - c.lm[23].y - c.lm[24].y) / 2));
       const g = grupos.find((g) => Math.hypot((q.x - g.x) * asp, q.y - g.y) < Math.max(g.Lt, Lt) * 1.1);
-      if (g) { g.ms.add(mi); g.x = (g.x * g.n + q.x) / (g.n + 1); g.y = (g.y * g.n + q.y) / (g.n + 1); g.n++; }
-      else grupos.push({ x: q.x, y: q.y, Lt, n: 1, ms: new Set([mi]) });
+      if (g) { g.pts.push([q.x, q.y, mi]); g.ms.add(mi); if (c.nivel === 2) g.firme = (g.firme || 0) + 1; g.x = (g.x * g.n + q.x) / (g.n + 1); g.y = (g.y * g.n + q.y) / (g.n + 1); g.n++; }
+      else grupos.push({ x: q.x, y: q.y, Lt, n: 1, ms: new Set([mi]), pts: [[q.x, q.y, mi]], firme: c.nivel === 2 ? 1 : 0 });
     }));
-    const minimo = Math.max(2, Math.ceil(momentos.length * 0.35));
-    const firmes = grupos.filter((g) => g.ms.size >= minimo).sort((p, q) => q.ms.size - p.ms.size).slice(0, 6);
-    // el momento en que se ven más grupos firmes (a igualdad, el de mejor visibilidad media)
+    // firme: sale en ≥3 momentos y alguna vez de cuerpo bien visible, o sale en ≥35 % de los momentos aunque siempre lejos o a medias tapada
+    const firmes = grupos.filter((g) => (g.ms.size >= Math.max(2, Math.ceil(momentos.length * 0.2)) && g.firme >= 1) || g.ms.size >= Math.ceil(momentos.length * 0.35)).sort((p, q) => q.ms.size - p.ms.size).slice(0, 6);
+    // por cada momento, una candidata por grupo firme (la mejor: de nivel firme y más alta); el momento con más grupos cubiertos gana
+    const porGrupo = (m) => {
+      const usadas = new Set(), r = [];
+      for (const g of firmes) {
+        const posibles = m.cands.filter((c) => { if (usadas.has(c)) return false; const q = centroC(c.lm); return g.pts.some(([x, y, mi]) => mi === momentos.indexOf(m) && Math.hypot((q.x - x) * asp, q.y - y) < 1e-6) || g.pts.some(([x, y]) => Math.hypot((q.x - x) * asp, q.y - y) < g.Lt * 0.6); });
+        posibles.sort((a, b) => (b.nivel - a.nivel) || ((cajaC(b.lm).y1 - cajaC(b.lm).y0) - (cajaC(a.lm).y1 - cajaC(a.lm).y0)));
+        if (posibles[0]) { usadas.add(posibles[0]); r.push(posibles[0]); }
+      }
+      return r;
+    };
     let mejor = null;
     for (const m of momentos) {
-      const dentro = m.cands.filter((c) => { const q = centroC(c.lm); return firmes.some((g) => Math.hypot((q.x - g.x) * asp, q.y - g.y) < g.Lt * 1.5); });
+      const dentro = porGrupo(m);
       const vis = dentro.reduce((s, c) => s + c.lm.reduce((a, p) => a + p.v, 0) / 33, 0);
       if (!mejor || dentro.length > mejor.n || (dentro.length === mejor.n && vis > mejor.vis)) mejor = { n: dentro.length, vis, m, dentro };
     }

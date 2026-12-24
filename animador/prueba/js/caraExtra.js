@@ -17,8 +17,8 @@ const OJOS_CONOCIDOS = {
   Alien001: { W: 218.9, y0: 43.1, o: [[36.6, 100.2, 19.7, 21.4], [-36.6, 100.2, 19.7, 21.4]] },
   Bat002: { W: 289.5, y0: 11.2, o: [[35.9, 103.9, 19.6, 21.5], [-35.9, 103.9, 19.6, 21.5]] },
   Cactus001: { W: 236.7, y0: 46.8, o: [[55.5, 83, 20, 23.5], [-55.5, 83, 20, 23.5]] },
-  Cyclops: { W: 163.7, y0: 60, o: [[-0.4, 103.5, 26.5, 23.5]], piel: [118, 92, 62] }, // piel: el color de la textura en esa zona no coincide con lo que se ve, se pone a mano
-  Demon001: { W: 197.8, y0: 59, o: [[44.5, 87, 16.6, 16.5], [-44.5, 87, 16.6, 16.5]] },
+  Cyclops: { esfera: true, W: 163.7, y0: 60, o: [[-0.4, 103.5, 26.5, 23.5]], piel: [118, 92, 62] }, // piel: el color de la textura en esa zona no coincide con lo que se ve, se pone a mano
+  Demon001: { esfera: true, W: 197.8, y0: 59, o: [[44.5, 87, 16.6, 16.5], [-44.5, 87, 16.6, 16.5]] },
   Ghost: { W: 136.8, y0: 48.9, o: [[37, 92, 19.6, 19], [-37, 92, 19.6, 19]] },
   YellowDragon: { W: 303.1, y0: 16.9, o: [[45.7, 90.1, 11.4, 14.5], [-45.7, 90.1, 11.4, 14.5]] },
   // Humano low poly: los ojos son dos bolitas modeladas; el párpado piel las tapa al parpadear (la cabeza no es simétrica en su pose de reposo)
@@ -162,6 +162,13 @@ export function montarCaraExtra({ THREE, raiz, huesos, mallas }) {
   const arribaMundo = new V(0, 1, 0);
   const matBasico = (color) => new THREE.MeshBasicMaterial({ color, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
   const disco = new THREE.CircleGeometry(1, 28);
+  // párpado de un ojo pintado: un casquete de esfera (el de la bola del ojo, algo más grande) que baja desde arriba, y un anillo oscuro en su borde.
+  // Sigue la curvatura de la bola, así que no se lee como un parche plano. 16 niveles precalculados.
+  const NIV = 16;
+  const casquetes = Array.from({ length: NIV + 1 }, (_, i) => {
+    const th = Math.acos(1 - 2 * Math.max(i, 0.01) / NIV), dl = Math.min(th, 0.16);
+    return { cap: new THREE.SphereGeometry(1, 28, 14, 0, Math.PI * 2, 0, th), borde: new THREE.SphereGeometry(1.012, 28, 4, 0, Math.PI * 2, Math.max(0, th - dl), dl) };
+  });
 
   const ojos = [];
   const hacerOjo = (spec, pintado, lado) => {
@@ -181,12 +188,19 @@ export function montarCaraExtra({ THREE, raiz, huesos, mallas }) {
       Object.assign(mat, { polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, side: THREE.FrontSide });
       mat.color.setRGB(col[0] / 255, col[1] / 255, col[2] / 255, THREE.SRGBColorSpace);
       o.col = col.map(Math.round);
-      // el párpado: un disco algo más grande que el ojo que baja desde arriba
-      const lid = new THREE.Mesh(disco, mat); lid.matrixAutoUpdate = false;
-      o.malla = poner(lid); o.rx *= 1.0; o.ry *= 1.02;
-      // la línea de la pestaña: un trazo oscuro en el borde de abajo del párpado, para que se lea como párpado y no como un parche
-      const linea = new THREE.Mesh(disco, matBasico(new THREE.Color().setRGB(col[0] / 255 * 0.4, col[1] / 255 * 0.4, col[2] / 255 * 0.4, THREE.SRGBColorSpace)));
-      o.linea = poner(linea); linea.renderOrder = 3; linea.material.polygonOffsetFactor = -6; linea.material.polygonOffsetUnits = -6;
+      if (conocido?.esfera) {
+        // el párpado: un casquete de esfera más grande que la bola, que baja desde arriba (sigue su curvatura, no se lee como parche)
+        const lid = new THREE.Mesh(casquetes[NIV].cap, mat); lid.matrixAutoUpdate = false;
+        o.malla = poner(lid); o.esfera = true; o.sag = sag;
+        const linea = new THREE.Mesh(casquetes[NIV].borde, matBasico(new THREE.Color().setRGB(col[0] / 255 * 0.35, col[1] / 255 * 0.35, col[2] / 255 * 0.35, THREE.SRGBColorSpace)));
+        o.linea = poner(linea); linea.renderOrder = 3; linea.material.polygonOffsetFactor = -5; linea.material.polygonOffsetUnits = -5;
+      } else {
+        // el párpado: un disco algo más grande que el ojo que baja desde arriba
+        const lid = new THREE.Mesh(disco, mat); lid.matrixAutoUpdate = false;
+        o.malla = poner(lid); o.ry *= 1.02;
+        const linea = new THREE.Mesh(disco, matBasico(new THREE.Color().setRGB(col[0] / 255 * 0.4, col[1] / 255 * 0.4, col[2] / 255 * 0.4, THREE.SRGBColorSpace)));
+        o.linea = poner(linea); linea.renderOrder = 3; linea.material.polygonOffsetFactor = -6; linea.material.polygonOffsetUnits = -6;
+      }
     } else {
       const ojo = new THREE.Mesh(disco, matBasico(0x16161d)); ojo.matrixAutoUpdate = false;
       const brillo = new THREE.Mesh(disco, matBasico(0xffffff)); brillo.position.set(0.3, 0.38, 0.02); brillo.scale.set(0.2, 0.2, 1); ojo.add(brillo); brillo.userData.esContorno = true;
@@ -279,6 +293,12 @@ export function montarCaraExtra({ THREE, raiz, huesos, mallas }) {
     malla.matrix.compose(v1, q1, s2.set(sx / e, sy / e, 1)); malla.matrixWorldNeedsUpdate = true;
   };
   const qg = new THREE.Quaternion(), ez = new V(0, 0, 1), s2 = new V();
+  // esfera con centro «dz» por detrás del polo (en el eje de la superficie) y radios sx, sy, sz
+  const colocarEsfera = (malla, loc, e, sx, sy, sz, dz) => {
+    m1.copy(loc); m1.decompose(v1, q1, s1);
+    v1.addScaledVector(new V(0, 0, 1).applyQuaternion(q1), dz / e);
+    malla.matrix.compose(v1, q1, s2.set(sx / e, sy / e, sz / e)); malla.matrixWorldNeedsUpdate = true;
+  };
   // factor de escala del hueso: las piezas se miden en el mundo
   const escalaHueso = () => huesoCab.getWorldScale(new V()).x || 1;
 
@@ -316,8 +336,16 @@ export function montarCaraExtra({ THREE, raiz, huesos, mallas }) {
         const c = Math.min(1, Math.max(parp, o.lado === 'I' ? cI : o.lado === 'D' ? cD : 0));
         if (o.pintado) { // el párpado baja desde arriba del ojo
           o.malla.visible = o.linea.visible = c > 0.03;
-          colocar(o.malla, o.local, e, o.rx, Math.max(0.001, o.ry * c), 0, o.ry * (1 - c));
-          colocar(o.linea, o.local, e, o.rx * 0.9, o.ry * 0.07, 0, o.ry * (1 - 2 * c) + o.ry * 0.22);
+          if (!o.esfera) {
+            colocar(o.malla, o.local, e, o.rx, Math.max(0.001, o.ry * c), 0, o.ry * (1 - c));
+            colocar(o.linea, o.local, e, o.rx * 0.9, o.ry * 0.07, 0, o.ry * (1 - 2 * c) + o.ry * 0.12);
+          } else if (c > 0.03) {
+            const nv = Math.max(1, Math.round(c * NIV));
+            if (o.nivel !== nv) { o.nivel = nv; o.malla.geometry = casquetes[nv].cap; o.linea.geometry = casquetes[nv].borde; }
+            const r = (o.rx + o.ry) / 2, sz = r * 1.45; // algo más grande que la bola para que ninguna parte asome
+            colocarEsfera(o.malla, o.local, e, o.rx * 1.2, o.ry * 1.2, sz, -(sz - o.sag));
+            colocarEsfera(o.linea, o.local, e, o.rx * 1.2, o.ry * 1.2, sz, -(sz - o.sag));
+          }
         } else { // el ojo se aplasta
           colocar(o.malla, o.local, e, o.rx, o.ry * Math.max(0.1, 1 - c * 0.92));
         }

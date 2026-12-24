@@ -1021,7 +1021,7 @@ function pintarLinea() {
   const ps = sel && PE()[sel];
   for (let i = 0; i < P.duracion; i++) {
     const b = document.createElement('button');
-    b.className = 'm-cuadro' + (i === f ? ' actual' : '') + (ps?.some((c) => c.f === i) ? ' clave-sel' : todas.has(i) ? ' clave-otra' : '');
+    b.className = 'm-cuadro' + (i === f ? ' actual' : '') + (ps?.some((c) => c.f === i) ? ' clave-sel' : todas.has(i) ? ' clave-otra' : '') + (tramosDudososCap.some((r) => i >= r.desde && i <= r.hasta) ? ' dudoso' : '');
     b.innerHTML = `<i class="rombo"></i><span>${i + 1}</span>`;
     b.addEventListener('click', () => irA(i));
     cont.appendChild(b);
@@ -1754,7 +1754,8 @@ const PAR_BASE = {
 const parametros = () => ({ ...PAR_BASE, ...(window.__par || {}) });
 // límite de la línea de tiempo (fotogramas): 60 s a 30 fps. Un solo sitio para cambiarlo.
 const MAX_FOT = 1800;
-import { antiLatigazo } from './filtros.js';
+import { antiLatigazo, tramosDudosos } from './filtros.js';
+let tramosDudososCap = [];
 let cancelarCaptura = false, ultimaCaptura = null, capturasExtra = [];
 // origen: 'archivo' (elegir de la galería), 'camara' (grabar ahora) o un File ya recibido con «Compartir»
 let videoRecibido = null;
@@ -2400,6 +2401,11 @@ async function capturarDeVideo(archivo, modo, sinRecorte = false) {
     if (!nCara || !P.gestos?.entrecerrar?.length) parpadeosEn(f, n);
     if (nHabla || !nCara) { aplicarPose(f); programarGuardado(); }
     const dc = datos.dosCamaras;
+    const dud = (datos.dudosos || []).filter((r) => r.motivo !== 'sin detección');
+    if (dud.length) { // se avisa y se guardan los tramos para que se vean en la línea de tiempo (marcas amarillas)
+      tramosDudososCap = dud.map((r) => ({ desde: f + r.desde, hasta: f + r.hasta, motivo: r.motivo })); pintarLinea();
+      setTimeout(() => avisar(`Ojo: ${dud.length} tramo(s) poco fiable(s), ${dud.slice(0, 3).map((r) => `${(r.desde / P.fps).toFixed(1)}–${(r.hasta / P.fps).toFixed(1)} s (${r.motivo})`).join(', ')}${dud.length > 3 ? '…' : ''}. El detector no distingue bien ahí: revisa esas poses a mano.`, 9000), 6500);
+    } else tramosDudososCap = [];
     avisar(`Movimiento copiado${dc ? ` con 2 cámaras (desfase ${dc.desfase} fotog., ${dc.angulo}° entre cámaras)` : ''}${nCara ? ' (con la cara: ' + nCara + ' gestos)' : ''}${nHabla ? ' · boca con tu voz' : ''}${capturasExtra.length ? ` · también analicé a ${capturasExtra.length} persona(s) más: ⋮ → «Movimiento desde un vídeo» → «Usar a la persona 2»` : ''}: ${n} fotogramas desde el ${f + 1}${datos.recortado ? ' (vídeo recortado al máximo)' : ''}. Revísalo y retoca las poses que fallen.`, 6000);
     emitir('captura3d');
   } catch (e) {
@@ -2637,6 +2643,7 @@ function aplicarCaptura(datos, modo, opciones = {}) {
   const radio = Math.max(1, Math.round(P.fps / 16 * par.radioK));
   const lat = par.antiLatigazo ? antiLatigazo(datos.cuadros, P.fps) : null; // 1–8 fotogramas con un hueso torcido que vuelve: se sustituyen
   if (lat) datos.latigazos = lat.corregidos;
+  datos.dudosos = tramosDudosos(datos.cuadros, P.fps); // en fotogramas del vídeo analizado
   const cs = suavizarCaptura(lat ? lat.cuadros : datos.cuadros, radio, par);
   // La cámara casi nunca está a la altura justa: si mira desde arriba, todo el cuerpo sale inclinado.
   // Se mide con las piernas rectas (de la cadera al tobillo es casi vertical), no con la espalda: así no se
@@ -3477,7 +3484,20 @@ export async function compartirRapido() {
   if (ultimo && puedeCompartir()) { try { await compartir(ultimo); } catch { /* cancelado */ } }
 }
 
-export const pruebas3D = { bvhDedos: async () => { const { crearBVH } = await import('./bvh.js'); const r = crearBVH({ huesos: huesos.filter((h) => h.id !== '__modelo'), pose: aplicarPose, reposo, fotogramas: 2, fps: P.fps, escala: 100 }); const n = (r.texto.match(/^\s*(JOINT|ROOT) .*$/gm) || []).map((l) => l.trim().split(' ')[1]); return { total: n.length, dedos: n.filter((x) => /thumb|index|middle|ring|pinky|pulgar|indice|medio|anular|menique/i.test(x)).length }; }, capturar: (archivo) => capturarDeVideo(archivo, { ...MODOS_CAPTURA.sitio, espejo: false }), ponerBaile: async (id) => { f = 0; const texto = await (await fetch(`recursos/animaciones/${id}.bvh`)).text(); await importarAnimacion(new File([texto], id + '.bvh'), { clip: 0 }); }, medirCara: (n = 400, nr = 40) => {
+export const pruebas3D = { flexiones: (n) => { // flexión (grados) de rodillas y codos en los n primeros fotogramas de la línea de tiempo
+    const W = (rol) => huesos.find((h) => h.rol === rol)?.obj.getWorldPosition(new THREE.Vector3());
+    const ang = (a, b, c) => { const u = W(a).sub(W(b)).normalize(), w = W(c).sub(W(b)).normalize(); return 180 - Math.acos(Math.max(-1, Math.min(1, u.dot(w)))) * 180 / Math.PI; };
+    const tronco = () => { // inclinación del tronco respecto a la vertical y torsión de hombros respecto a caderas (grados)
+      const hI = W('brazoI'), hD = W('brazoD'), cI = W('musloI'), cD = W('musloD');
+      const col = hI.clone().add(hD).sub(cI).sub(cD).normalize(), lean = Math.acos(Math.max(-1, Math.min(1, col.y))) * 180 / Math.PI;
+      const yaw = (a, b) => Math.atan2(a.z - b.z, a.x - b.x) * 180 / Math.PI;
+      let tw = yaw(hI, hD) - yaw(cI, cD); tw = ((tw + 540) % 360) - 180;
+      return [lean, tw];
+    };
+    const out = [], g = f;
+    for (let k = 0; k < n; k++) { aplicarPose(k); out.push([ang('musloI', 'piernaI', 'pieI'), ang('musloD', 'piernaD', 'pieD'), ang('brazoI', 'antebrazoI', 'manoI'), ang('brazoD', 'antebrazoD', 'manoD'), ...tronco()]); }
+    aplicarPose(g); return out; },
+  bvhDedos: async () => { const { crearBVH } = await import('./bvh.js'); const r = crearBVH({ huesos: huesos.filter((h) => h.id !== '__modelo'), pose: aplicarPose, reposo, fotogramas: 2, fps: P.fps, escala: 100 }); const n = (r.texto.match(/^\s*(JOINT|ROOT) .*$/gm) || []).map((l) => l.trim().split(' ')[1]); return { total: n.length, dedos: n.filter((x) => /thumb|index|middle|ring|pinky|pulgar|indice|medio|anular|menique/i.test(x)).length }; }, capturar: (archivo) => capturarDeVideo(archivo, { ...MODOS_CAPTURA.sitio, espejo: false }), ponerBaile: async (id) => { f = 0; const texto = await (await fetch(`recursos/animaciones/${id}.bvh`)).text(); await importarAnimacion(new File([texto], id + '.bvh'), { clip: 0 }); }, medirCara: (n = 400, nr = 40) => {
     const c = caraExtra; if (!c) return null;
     const antes = P.gestos; P.gestos = { bocaAbierta: [{ f: 0, v: 0.5 }], entrecerrar: [{ f: 0, v: 0.3 }], sonrisa: [{ f: 0, v: 0.4 }], cejasArriba: [{ f: 0, v: 0.5 }] };
     const t = (fn, k) => { fn(); const a = performance.now(); for (let i = 0; i < k; i++) fn(); return (performance.now() - a) / k; };

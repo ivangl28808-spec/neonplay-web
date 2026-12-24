@@ -45,3 +45,25 @@ export function contarSaltos(cuadros, umbral = 40) {
   }
   return { saltos: n, por };
 }
+
+// Tramos poco fiables: tronco muy tumbado o boca abajo (inversiones, suelo, volteretas), cuerpo mal visto o hombros casi de canto
+// (el detector no distingue izquierda de derecha ahí). Devuelve [{ desde, hasta, motivo }] en fotogramas (inclusive).
+export function tramosDudosos(cuadros, fps, { minimo = 3, hueco = 0.25 } = {}) {
+  const mal = cuadros.map((c) => {
+    if (!c) return 'sin detección';
+    const P = (i) => c.mundo[i];
+    const col = { x: (P(11).x + P(12).x - P(23).x - P(24).x) / 2, y: (P(11).y + P(12).y - P(23).y - P(24).y) / 2, z: (P(11).z + P(12).z - P(23).z - P(24).z) / 2 };
+    const n = Math.hypot(col.x, col.y, col.z) || 1;
+    if (-col.y / n < 0.35) return 'cuerpo tumbado o boca abajo'; // (coordenadas del detector: y hacia abajo)
+    const vm = [11, 12, 23, 24, 13, 14, 25, 26].reduce((a, i) => a + (P(i).v ?? 1), 0) / 8;
+    if (vm < 0.45) return 'cuerpo poco visible';
+    const hx = P(11).x - P(12).x, hz = P(11).z - P(12).z;
+    if (Math.abs(hz) > 0.95 * Math.hypot(hx, hz) && Math.hypot(hx, hz) > 1e-6) return 'hombros de canto';
+    return null;
+  });
+  const runs = []; let ini = -1, motivo = null;
+  mal.forEach((m, k) => { if (m && ini < 0) { ini = k; motivo = m; } if ((!m || k === mal.length - 1) && ini >= 0) { const fin = m ? k : k - 1; runs.push({ desde: ini, hasta: fin, motivo }); ini = -1; } });
+  const h = Math.max(1, Math.round(hueco * fps)), un = [];
+  for (const r of runs) { const u = un.at(-1); if (u && r.desde - u.hasta <= h) { u.hasta = r.hasta; if (r.motivo !== u.motivo) u.motivo = 'varios motivos'; } else un.push({ ...r }); }
+  return un.filter((r) => r.hasta - r.desde + 1 >= minimo);
+}
