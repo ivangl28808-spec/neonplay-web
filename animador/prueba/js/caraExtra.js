@@ -13,12 +13,14 @@ const FORMAS = ['bocaAbierta', 'sonrisa', 'bocaTriste', 'labiosO', 'cejasArriba'
 // Ojos de las criaturas de la galería, medidos sobre una vista de frente casi ortogonal (a mano, una vez):
 // [x, y, radio x, radio y] en unidades del modelo, con el ancho y el suelo de la cabeza con que se midieron.
 // Los modelos que no están aquí (importados) usan la detección por color de la textura.
+// ojos medidos solo por su parte oscura: el casquete esférico se corre hacia el centro de la cara (des, en radios) y se agranda (k)
+const ESFERA_POR_MALLA = { Ghost: { des: 0.25, k: 1.25 }, Sphere035: { des: 0.25, k: 1.25 }, Alien001: { des: 0.2, k: 1.25 }, Bat002: { des: 0.2, k: 1.25 } };
 const OJOS_CONOCIDOS = {
   Alien001: { W: 218.9, y0: 43.1, o: [[36.6, 100.2, 19.7, 21.4], [-36.6, 100.2, 19.7, 21.4]] },
   Bat002: { W: 289.5, y0: 11.2, o: [[35.9, 103.9, 19.6, 21.5], [-35.9, 103.9, 19.6, 21.5]] },
   Cactus001: { W: 236.7, y0: 46.8, o: [[55.5, 83, 20, 23.5], [-55.5, 83, 20, 23.5]] },
-  Cyclops: { esfera: true, W: 163.7, y0: 60, o: [[-0.4, 103.5, 26.5, 23.5]], piel: [118, 92, 62] }, // piel: el color de la textura en esa zona no coincide con lo que se ve, se pone a mano
-  Demon001: { esfera: true, W: 197.8, y0: 59, o: [[44.5, 87, 16.6, 16.5], [-44.5, 87, 16.6, 16.5]] },
+  Cyclops: { esfera: true, k: 1.32, W: 163.7, y0: 60, o: [[-0.4, 103.5, 26.5, 23.5]], piel: [118, 92, 62] }, // piel: el color de la textura en esa zona no coincide con lo que se ve, se pone a mano
+  Demon001: { esfera: true, k: 1.08, W: 197.8, y0: 59, o: [[44.5, 87, 16.6, 16.5], [-44.5, 87, 16.6, 16.5]] },
   Ghost: { W: 136.8, y0: 48.9, o: [[37, 92, 19.6, 19], [-37, 92, 19.6, 19]] },
   YellowDragon: { W: 303.1, y0: 16.9, o: [[45.7, 90.1, 11.4, 14.5], [-45.7, 90.1, 11.4, 14.5]] },
   // Humano low poly: los ojos son dos bolitas modeladas; el párpado piel las tapa al parpadear (la cabeza no es simétrica en su pose de reposo)
@@ -188,7 +190,9 @@ export function montarCaraExtra({ THREE, raiz, huesos, mallas }) {
       Object.assign(mat, { polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, side: THREE.FrontSide });
       mat.color.setRGB(col[0] / 255, col[1] / 255, col[2] / 255, THREE.SRGBColorSpace);
       o.col = col.map(Math.round);
-      if (conocido?.esfera) {
+      const esf = conocido?.esfera ? conocido : ESFERA_POR_MALLA[grande?.name];
+      if (esf) {
+        o.des = esf.des || 0; o.k = esf.k || 1.2; o.rel = spec.x - cx;
         // el párpado: un casquete de esfera más grande que la bola, que baja desde arriba (sigue su curvatura, no se lee como parche)
         const lid = new THREE.Mesh(casquetes[NIV].cap, mat); lid.matrixAutoUpdate = false;
         o.malla = poner(lid); o.esfera = true; o.sag = sag;
@@ -294,8 +298,9 @@ export function montarCaraExtra({ THREE, raiz, huesos, mallas }) {
   };
   const qg = new THREE.Quaternion(), ez = new V(0, 0, 1), s2 = new V();
   // esfera con centro «dz» por detrás del polo (en el eje de la superficie) y radios sx, sy, sz
-  const colocarEsfera = (malla, loc, e, sx, sy, sz, dz) => {
+  const colocarEsfera = (malla, loc, e, sx, sy, sz, dz, dx = 0) => {
     m1.copy(loc); m1.decompose(v1, q1, s1);
+    if (dx) v1.addScaledVector(new V(1, 0, 0).applyQuaternion(q1), dx / e);
     v1.addScaledVector(new V(0, 0, 1).applyQuaternion(q1), dz / e);
     malla.matrix.compose(v1, q1, s2.set(sx / e, sy / e, sz / e)); malla.matrixWorldNeedsUpdate = true;
   };
@@ -317,7 +322,7 @@ export function montarCaraExtra({ THREE, raiz, huesos, mallas }) {
 
   const rig = {
     formas: FORMAS.filter((f) => ['bocaAbierta', 'sonrisa', 'bocaTriste', 'labiosO', 'cejasArriba', 'cejasEnojo', 'cejasTristes', 'entrecerrar'].includes(f)),
-    grupo, ojos: ojos.length, depurar: { ojos: ojos.map((o) => ({ l: o.lado, rx: +o.rx.toFixed(1), ry: +o.ry.toFixed(1), p: o.pintado, col: o.col })), conocido: !!conocido }, vias: [
+    grupo, ojos: ojos.length, depurar: { ojos: ojos.map((o) => ({ l: o.lado, rx: +o.rx.toFixed(1), ry: +o.ry.toFixed(1), p: o.pintado, col: o.col })), conocido: !!conocido, malla: grande?.name }, vias: [
       ojos.some((o) => o.pintado) ? 'ojos pintados: párpado' : 'ojos dibujados',
       boc.length ? 'hueso de la boca' : boca ? 'boca dibujada' : null,
       cejI.length || cejD.length ? 'huesos de las cejas' : ojosEnCejas ? 'sin cejas (los huesos de las cejas llevan los ojos)' : cejas.length ? 'cejas dibujadas' : null].filter(Boolean),
@@ -343,8 +348,9 @@ export function montarCaraExtra({ THREE, raiz, huesos, mallas }) {
             const nv = Math.max(1, Math.round(c * NIV));
             if (o.nivel !== nv) { o.nivel = nv; o.malla.geometry = casquetes[nv].cap; o.linea.geometry = casquetes[nv].borde; }
             const r = (o.rx + o.ry) / 2, sz = r * 1.45; // algo más grande que la bola para que ninguna parte asome
-            colocarEsfera(o.malla, o.local, e, o.rx * 1.2, o.ry * 1.2, sz, -(sz - o.sag));
-            colocarEsfera(o.linea, o.local, e, o.rx * 1.2, o.ry * 1.2, sz, -(sz - o.sag));
+            const dx = -Math.sign(o.rel || 0) * (o.des || 0) * o.rx, k = o.k || 1.2;
+            colocarEsfera(o.malla, o.local, e, o.rx * k, o.ry * k, sz, -(sz - o.sag), dx);
+            colocarEsfera(o.linea, o.local, e, o.rx * k, o.ry * k, sz, -(sz - o.sag), dx);
           }
         } else { // el ojo se aplasta
           colocar(o.malla, o.local, e, o.rx, o.ry * Math.max(0.1, 1 - c * 0.92));

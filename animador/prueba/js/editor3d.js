@@ -1748,8 +1748,8 @@ const MODOS_CAPTURA = {
 // (herramienta de ajuste automático) los cambia con window.__par para encontrar los que dan menos error.
 const PAR_BASE = {
   radioK: 1, pesoVis0: 0.15, sigmaCuerpo: 0.55, sigmaFino: 1.1, rapidoFactor: 0.5, rapidoUmbral: 12,
-  manoTorsion: 75, manoGanancia: 0.85, dedoTorsion: 25, dedoGanancia: 1, dedoRelajado: 1, antiLatigazo: 1, saltoMano: 70, umbralVis: 0.25,
-  pelvisParte: 0.4, atrasFactor: 0.5, flexDead: 0.85, flexPercentil: 0.8, profGain: 1, profUmbral: 0.97, cabezaBase: 0.2,
+  manoTorsion: 75, manoGanancia: 0.85, dedoTorsion: 25, dedoGanancia: 1, dedoRelajado: 1, antiLatigazo: 1, codoMas: 13, saltoMano: 70, umbralVis: 0.25,
+  pelvisParte: 0.4, atrasFactor: 0.5, flexDead: 0.85, flexPercentil: 0.8, profGain: 1, profUmbral: 0.97, profUmbralPierna: 0.65, cabezaBase: 0.2,
 };
 const parametros = () => ({ ...PAR_BASE, ...(window.__par || {}) });
 // límite de la línea de tiempo (fotogramas): 60 s a 30 fps. Un solo sitio para cambiarlo.
@@ -2714,7 +2714,9 @@ function aplicarCaptura(datos, modo, opciones = {}) {
     const [a, b] = SEG[r];
     const visto = Math.min(1, largoImg(c, a, b) / largo[r]);
     const xy = Math.hypot(d.x, d.y), n = d.length();
-    if (visto > par.profUmbral || xy < 1e-6) return d.normalize();
+    // piernas: el largo de referencia (p90 de la imagen) se queda corto en vídeos con rodillas dobladas y entonces inventaba ~27° de
+    // flexión (hip-hop real: detector 35–40° → personaje 65°; con 0,65 baja a ~51°, y en el banco con verdad el error de rodilla pasa de 16,9/15,7° a 15,0/15,5°); solo se rellena profundidad cuando el segmento se ve claramente acortado
+    if (visto > (/^(muslo|pierna)/.test(r) ? par.profUmbralPierna : par.profUmbral) || xy < 1e-6) return d.normalize();
     const signo = Math.abs(d.z) > 0.25 * n ? Math.sign(d.z) : HACIA[r.replace(/[DI]$/, '')] || 1;
     return d.set(d.x / xy * visto, d.y / xy * visto, signo * Math.sqrt(1 - visto * visto) * par.profGain).normalize();
   };
@@ -2990,7 +2992,19 @@ function aplicarCaptura(datos, modo, opciones = {}) {
           // en directo, con la mano levantada a la vista el codo puede quedar fuera de imagen: se usa lo que estima el detector
           const munecaOk = opciones.vivo && esBrazoRol(h.rol) && vis(c, 'muneca' + h.rol.slice(-1)) > 0.4 && dentroImg(c, 'muneca' + h.rol.slice(-1)) && (h.rol.startsWith('antebrazo') || vis(c, a) > 0.3);
           const bueno = (vis(c, a) > umbral && vis(c, b) > umbral && (!opciones.vivo || !esBrazoRol(h.rol) || (dentroImg(c, a) && dentroImg(c, b)))) || munecaOk;
-          if (bueno) { ocultos[h.rol] = 0; dir = conProfundidad(h.rol, punto(c, b).sub(punto(c, a)), c); }
+          if (bueno) {
+            ocultos[h.rol] = 0; dir = conProfundidad(h.rol, punto(c, b).sub(punto(c, a)), c);
+            // codo: el detector lo deja ~13° más estirado de lo real (medido con el banco de Muse en 3 clips, validado dejando un clip fuera:
+            // error medio 16,5/17,0/15,4° → 11,0/8,0/15,8°). Se suma una flexión que se desvanece con el brazo recto.
+            if (h.rol.startsWith('antebrazo') && par.codoMas) {
+              const hb = porRol('brazo' + h.rol.slice(-1)), ub = hb && ultimaDir.get(hb);
+              if (ub) {
+                const th = Math.acos(Math.max(-1, Math.min(1, ub.dot(dir.clone().normalize())))) / RAD, add = Math.min(par.codoMas * Math.min(1, th / 25), Math.max(0, 150 - th));
+                const eje = ub.clone().cross(dir);
+                if (add > 0.1 && eje.lengthSq() > 1e-8) dir.applyAxisAngle(eje.normalize(), add * RAD);
+              }
+            }
+          }
           else {
             const n = (ocultos[h.rol] = (ocultos[h.rol] || 0) + 1);
             // sin buena dirección guardada (o, en directo, oculto más de ~1 s) los brazos cuelgan; lo demás mantiene la última

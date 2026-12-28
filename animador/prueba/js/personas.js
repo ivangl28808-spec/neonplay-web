@@ -60,12 +60,14 @@ export function coste(c, p, asp) {
   const col = c.color && p.color ? Math.hypot(c.color[0] - p.color[0], c.color[1] - p.color[1], c.color[2] - p.color[2]) / 441 : 0;
   if (!p.ultimo) { // aún sin ver: lo más cercano al punto tocado
     const q = centroCaderas(c.lm), d = Math.hypot((q.x - p.seed.x) * asp, q.y - p.seed.y);
-    return d / 0.22;
+    return d / 0.45; // el punto tocado es de otro instante del vídeo (la persona se mueve hasta ~medio ancho en unos segundos)
   }
   if (p.perdidos >= 3) { // lleva rato sin verse: la pose ya no sirve de referencia; se busca por lugar (cada vez más amplio) y color
     const q = centroCaderas(c.lm), o = centroCaderas(p.ultimo);
-    const d = Math.hypot((q.x - o.x) * asp, q.y - o.y);
-    return d / (p.torso * 1.2 * (1 + 0.15 * Math.min(p.perdidos, 8))) + 2.5 * col;
+    // si se perdió pegada al borde, lo más probable es que salió de la imagen: no puede reaparecer en medio
+    const borde = Math.min(o.x, 1 - o.x) < 0.12 ? 2.5 : 1;
+    const d = Math.hypot((q.x - o.x) * asp, q.y - o.y) * borde;
+    return d / (p.torso * 1.2 * (1 + 0.15 * Math.min(p.perdidos, 8))) + 1.2 * col;
   }
   const dx = p.vel.x, dy = p.vel.y;
   let s = 0, w = 0;
@@ -85,13 +87,13 @@ export function asignar(costes, maxCoste = MAX_COSTE) {
   const usado = Array(M).fill(false), actual = Array(K).fill(-1);
   const rec = (k, acum, sinPareja) => {
     if (k === K) {
-      const total = acum + sinPareja * maxCoste; // no encontrar a nadie cuesta un poco menos que emparejar mal
+      const total = acum + sinPareja * (Array.isArray(maxCoste) ? Math.max(...maxCoste) : maxCoste); // no encontrar a nadie cuesta un poco menos que emparejar mal
       if (total < mejorC) { mejorC = total; mejor = actual.slice(); }
       return;
     }
     actual[k] = -1; rec(k + 1, acum, sinPareja + 1);
     for (let m = 0; m < M; m++) {
-      if (usado[m] || costes[k][m] > maxCoste) continue;
+      if (usado[m] || costes[k][m] > (Array.isArray(maxCoste) ? maxCoste[k] : maxCoste)) continue;
       usado[m] = true; actual[k] = m; rec(k + 1, acum + costes[k][m], sinPareja); usado[m] = false; actual[k] = -1;
     }
   };
@@ -103,6 +105,11 @@ export function asignar(costes, maxCoste = MAX_COSTE) {
 // se deja a las dos sin asignar (se esperan más fotogramas, hasta que el color o el lugar lo aclaren).
 export function sinAmbiguedad(reparto, costes, pistas, margen = 1.25) {
   const r = reparto.slice();
+  // un candidato que otra pista activa (vista hace poco) explica mucho mejor no se le da a una pista perdida: sería robarle la persona
+  for (let i = 0; i < r.length; i++) {
+    if (r[i] < 0 || pistas[i].perdidos < 3) continue;
+    if (pistas.some((q, j) => j !== i && q.perdidos < 3 && costes[j][r[i]] < 0.85 * costes[i][r[i]])) r[i] = -1;
+  }
   for (let i = 0; i < r.length; i++) for (let j = i + 1; j < r.length; j++) {
     if (r[i] < 0 || r[j] < 0 || pistas[i].perdidos < 3 || pistas[j].perdidos < 3) continue;
     const a = costes[i][r[i]] + costes[j][r[j]], b = costes[i][r[j]] + costes[j][r[i]];

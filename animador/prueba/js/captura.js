@@ -201,17 +201,24 @@ export async function personasEn(archivo, inicio = 0, fin = Infinity, { maxPerso
     for (const [i, t] of tiempos.entries()) {
       video.currentTime = t; await esperar(video, 'seeked');
       ultimoTs = Math.max(ultimoTs + 1000, Math.round(performance.now())); // salto de tiempo: el detector vuelve a buscar
-      let cands = aCandidatos(detectorVarias.detectForVideo(video, ultimoTs)).map((c) => ({ ...c, nivel: nivelPlausible(c.lm, asp) })).filter((c) => c.nivel);
-      if (cands.filter((c) => c.nivel === 2).length < maxPersonas && i < 8) { // recortes: a más resolución se ven las pequeñas
+      const crudos = aCandidatos(detectorVarias.detectForVideo(video, ultimoTs)).map((c) => ({ ...c, nivel: nivelPlausible(c.lm, asp) }));
+      let cands = crudos.filter((c) => c.nivel);
+      if (cands.filter((c) => c.nivel === 2).length < maxPersonas && i < 10) { // recortes: a más resolución se ven las pequeñas
         await crearDetectorRecorte();
-        for (const fx of [0.12, 0.27, 0.42, 0.58, 0.73, 0.88]) cands = cands.concat(detectarRecorte(video, W * fx, H * 0.5, Math.min(H, W * 0.3)).map((c) => ({ ...c, nivel: nivelPlausible(c.lm, asp) })).filter((c) => c.nivel));
+        // recortes cuadrados a dos escalas, relativas al alto (una persona mide ~½ del alto del vídeo cerca, ~¼ lejos): en un vídeo vertical
+        // los recortes de «ancho/3» eran más pequeños que una persona y no veían a nadie
+        for (const frac of [0.62, 0.36]) {
+          const L = Math.max(200, H * frac), nT = Math.max(2, Math.min(8, Math.ceil(W / (L * 0.5))));
+          for (let k = 0; k < nT; k++) cands = cands.concat(detectarRecorte(video, W * (k + 0.5) / nT, H * 0.55, L).map((c) => ({ ...c, nivel: nivelPlausible(c.lm, asp) })).filter((c) => c.nivel));
+        }
       }
       cands = sinRepetidos(cands, asp);
       const lienzo = document.createElement('canvas'), e = 360 / H;
       lienzo.width = Math.round(W * e); lienzo.height = 360;
       lienzo.getContext('2d').drawImage(video, 0, 0, lienzo.width, lienzo.height);
-      momentos.push({ t, cands, lienzo });
+      momentos.push({ t, cands, lienzo, crudos });
     }
+    if (typeof window !== 'undefined' && window.__depurarPersonas) window.__dpSel = momentos.map((m) => ({ t: +m.t.toFixed(2), crudos: m.crudos.map((c) => { const q = centroC(c.lm); return [+q.x.toFixed(2), +q.y.toFixed(2), c.nivel, +(c.lm.reduce((a, p) => a + p.v, 0) / 33).toFixed(2)]; }), c: m.cands.map((c) => { const q = centroC(c.lm), b = cajaC(c.lm); return [+q.x.toFixed(2), +q.y.toFixed(2), c.nivel, +(b.y1 - b.y0).toFixed(2), +(c.lm.reduce((a, p) => a + p.v, 0) / 33).toFixed(2)]; }) }));
     // Una persona de verdad sale en muchos momentos; una pared o un reflejo, en uno o dos. Se agrupan las candidatas por lugar
     // y solo cuentan los grupos que aparecen en al menos el 35 % de los momentos.
     const grupos = [];
@@ -306,11 +313,13 @@ export async function analizarVideo(archivo, { fps = 24, maxSeg = 12, progreso, 
           cands = cands.concat(detectarRecorte(video, cx, cy - alto * 0.1, lado));
         }
         colorear(video, cands);
+        const brutos = cands;
         cands = sinRepetidos(cands.filter((c) => plausible(c.lm, asp, false)), asp);
         const costes = pistas.map((p) => cands.map((c) => coste(c, p, asp)));
-        const reparto = sinAmbiguedad(asignar(costes), costes, pistas);
+        const reparto = sinAmbiguedad(asignar(costes, pistas.map((p) => (p.perdidos >= 3 ? 1.9 : 1.3))), costes, pistas); // una pista perdida acepta candidatos más lejanos (los reparte sinAmbiguedad)
         marca('recortes');
         if (typeof window !== 'undefined' && window.__depurarPersonas) (window.__dp ||= []).push({ k, cands: cands.map((c) => { const q = centroC(c.lm); return [+q.x.toFixed(3), +q.y.toFixed(3), !!c.deRecorte]; }), reparto, pistas: pistas.map((p) => p.ultimo ? (({ x, y }) => [+x.toFixed(3), +y.toFixed(3)])(centroC(p.ultimo)) : p.seed && [p.seed.x, p.seed.y]), costes: pistas.map((p) => cands.map((c) => +coste(c, p, asp).toFixed(2))) });
+        if (typeof window !== 'undefined' && window.__depurarPersonas) (window.__perd ||= []).push({ k, p: pistas.map((p, i) => { if (reparto[i] >= 0) return null; const c0 = p.ultimo ? centroC(p.ultimo) : p.seed; const dist = (c) => { const q = centroC(c.lm); return Math.hypot((q.x - c0.x) * asp, q.y - c0.y) / p.torso; }; const cercano = brutos.map((c) => ({ d: dist(c), ok: plausible(c.lm, asp, false), co: +coste(c, p, asp).toFixed(2) })).sort((a, b) => a.d - b.d)[0]; return cercano ? [+cercano.d.toFixed(1), cercano.ok, cercano.co, p.perdidos] : [-1]; }) });
         for (const [i, p] of pistas.entries()) {
           const c = cands[reparto[i]];
           // el color solo se aprende cuando la persona está sola (con otra pegada se mezclarían las dos)
