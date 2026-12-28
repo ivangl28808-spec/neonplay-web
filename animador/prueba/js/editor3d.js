@@ -1748,7 +1748,7 @@ const MODOS_CAPTURA = {
 // (herramienta de ajuste automático) los cambia con window.__par para encontrar los que dan menos error.
 const PAR_BASE = {
   radioK: 1, pesoVis0: 0.15, sigmaCuerpo: 0.55, sigmaFino: 1.1, rapidoFactor: 0.5, rapidoUmbral: 12,
-  manoTorsion: 75, manoGanancia: 0.85, dedoTorsion: 25, dedoGanancia: 1, dedoRelajado: 1, antiLatigazo: 1, codoMas: 13, saltoMano: 70, umbralVis: 0.25,
+  manoTorsion: 75, manoGanancia: 0.85, dedoTorsion: 25, dedoGanancia: 1, dedoRelajado: 1, antiLatigazo: 1, codoMas: 13.5, saltoMano: 70, umbralVis: 0.25,
   pelvisParte: 0.4, atrasFactor: 0.5, flexDead: 0.85, flexPercentil: 0.8, profGain: 1, profUmbral: 0.97, profUmbralPierna: 0.65, cabezaBase: 0.2,
 };
 const parametros = () => ({ ...PAR_BASE, ...(window.__par || {}) });
@@ -2552,7 +2552,7 @@ function fijarPies(cs, modo, t0, { lado, cadera, eje, girarHacia, W, porRol }) {
       const alto = (suelo[k] - pieY(c, L)) / pierna;
       const p = cs[Math.max(0, k - 1)], s = cs[Math.min(n - 1, k + 1)];
       const vel = Math.hypot(pieY(s, L) - pieY(p, L), pieX(s, L) - pieX(p, L)) / 2 / pierna;
-      apoyado = apoyado ? alto < 0.09 && vel < 0.03 : alto < 0.055 && vel < 0.018; // con histéresis
+      apoyado = apoyado ? alto < 0.13 && vel < 0.05 : alto < 0.08 && vel < 0.032; // con histéresis (a 12 fps el detector tiembla ~0,02 de pierna por fotograma: con umbrales más justos casi nunca se detectaba apoyo en baile real)
       return apoyado ? 1 : 0;
     });
     // fuera apoyos o huecos de 1-2 fotogramas (parpadeos de la detección)
@@ -2999,7 +2999,7 @@ function aplicarCaptura(datos, modo, opciones = {}) {
             if (h.rol.startsWith('antebrazo') && par.codoMas) {
               const hb = porRol('brazo' + h.rol.slice(-1)), ub = hb && ultimaDir.get(hb);
               if (ub) {
-                const th = Math.acos(Math.max(-1, Math.min(1, ub.dot(dir.clone().normalize())))) / RAD, add = Math.min(par.codoMas * Math.min(1, th / 25), Math.max(0, 150 - th));
+                const th = Math.acos(Math.max(-1, Math.min(1, ub.dot(dir.clone().normalize())))) / RAD, add = Math.min(par.codoMas * (h.rol.endsWith('I') ? 1.2 : 0.75) * Math.min(1, th / 25), Math.max(0, 150 - th));
                 const eje = ub.clone().cross(dir);
                 if (add > 0.1 && eje.lengthSq() > 1e-8) dir.applyAxisAngle(eje.normalize(), add * RAD);
               }
@@ -3498,7 +3498,7 @@ export async function compartirRapido() {
   if (ultimo && puedeCompartir()) { try { await compartir(ultimo); } catch { /* cancelado */ } }
 }
 
-export const pruebas3D = { flexiones: (n) => { // flexión (grados) de rodillas y codos en los n primeros fotogramas de la línea de tiempo
+export const pruebas3D = { pies: (n) => { const g = f, out = []; for (let k = 0; k < n; k++) { aplicarPose(k); out.push(['pieI', 'pieD'].map((r) => huesos.find((h) => h.rol === r)?.obj.getWorldPosition(new THREE.Vector3()).toArray())); } aplicarPose(g); return out; }, flexiones: (n) => { // flexión (grados) de rodillas y codos en los n primeros fotogramas de la línea de tiempo
     const W = (rol) => huesos.find((h) => h.rol === rol)?.obj.getWorldPosition(new THREE.Vector3());
     const ang = (a, b, c) => { const u = W(a).sub(W(b)).normalize(), w = W(c).sub(W(b)).normalize(); return 180 - Math.acos(Math.max(-1, Math.min(1, u.dot(w)))) * 180 / Math.PI; };
     const tronco = () => { // inclinación del tronco respecto a la vertical y torsión de hombros respecto a caderas (grados)
