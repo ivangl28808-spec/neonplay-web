@@ -2600,6 +2600,8 @@ function fijarPies(cs, modo, t0, { lado, cadera, eje, girarHacia, W, porRol }) {
       const hz = Math.hypot(T.x - H.x, T.z - H.z);
       if (peso[L][k] > 0.05 && H.distanceTo(T) > alcance && hz < alcance) bajar = Math.max(bajar, (H.y - T.y) - Math.sqrt(alcance * alcance - hz * hz));
     }
+    // la cadera no baja más del 6 % de la pierna por fotograma-apoyo: bajarla más doblaba las rodillas para llegar a un pie fijado en falso
+    bajar = Math.min(bajar, 0.06 * (Object.values(piernas)[0].l1 + Object.values(piernas)[0].l2));
     if (bajar > 0) {
       const pos = W(cadera.obj); pos.y -= bajar;
       cadera.obj.position.copy(cadera.obj.parent.worldToLocal(pos)); cadera.obj.updateMatrixWorld(true);

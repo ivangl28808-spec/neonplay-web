@@ -67,7 +67,7 @@ export function coste(c, p, asp) {
     // si se perdió pegada al borde, lo más probable es que salió de la imagen: no puede reaparecer en medio
     const borde = Math.min(o.x, 1 - o.x) < 0.12 ? 2.5 : 1;
     const d = Math.hypot((q.x - o.x) * asp, q.y - o.y) * borde;
-    return d / (p.torso * 1.2 * (1 + 0.15 * Math.min(p.perdidos, 8))) + 1.2 * col;
+    return d / (p.torso * 1.2 * (1 + 0.15 * Math.min(p.perdidos, 8))) + 2 * col + (col > 0.3 ? 1 : 0); // ropa muy distinta: casi seguro es otra persona
   }
   const dx = p.vel.x, dy = p.vel.y;
   let s = 0, w = 0;
